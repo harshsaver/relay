@@ -37,4 +37,4 @@ xcrun swiftc -j 1 Relay/Receipts.swift Relay/Backend.swift Relay/RelaySession.sw
 "$work/relay-checks"
 ```
 
-The checks cover the 20 screen states, the Docs flow, team capacity, encrypted packet acceptance, expiry, replay and tamper detection. [RelayUITests](RelayUITests/RelayUITests.swift) is the separate XCUITest walkthrough for a signed test target.
+The checks cover the 20 screen states, the Docs flow, team capacity, encrypted packet acceptance, expiry, replay, tamper detection and stale responses after a revoke or restart. [RelayUITests](RelayUITests/RelayUITests.swift) is the separate XCUITest walkthrough for a signed test target.

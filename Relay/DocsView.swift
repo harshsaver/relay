@@ -220,7 +220,7 @@ struct DocsView: View {
                     .buttonStyle(PressStyle())
                     HStack(spacing: 8) {
                         Image(systemName: "timer")
-                        Text("Only Rich can publish this change.")
+                        Text("Only the maintainer can publish this change.")
                     }
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Palette.soft)

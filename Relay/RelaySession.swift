@@ -115,25 +115,29 @@ final class RelaySession {
     @discardableResult func discover() -> Task<Void, Never> {
         if let discovery { return discovery }
         let run = generation
-        let task = Task { await performDiscovery(); if run == generation { discovery = nil } }
+        let origin = page
+        let task = Task { await performDiscovery(run: run, from: origin); if run == generation { discovery = nil } }
         discovery = task
         return task
     }
 
     func discoverNow() async { await discover().value }
 
-    private func performDiscovery() async {
-        let run = generation
+    /// A response only applies if the run and screen it was requested from are still current.
+    private func current(_ run: Int, _ origin: RelayPage) -> Bool { run == generation && page == origin }
+
+    private func performDiscovery(run: Int, from origin: RelayPage) async {
+        guard current(run, origin) else { return }
         searching = true
         defer { if run == generation { searching = false } }
         do {
             let found = try await backend.nearbyDevices()
-            guard run == generation else { return }
+            guard current(run, origin) else { return }
             guard !found.isEmpty else { throw RelayBackendError.noDevices }
             devices = found
             go(.devices)
         } catch {
-            guard run == generation else { return }
+            guard current(run, origin) else { return }
             self.error = error.localizedDescription
         }
     }
@@ -148,24 +152,26 @@ final class RelaySession {
     @discardableResult func runChecks() -> Task<Void, Never> {
         if let checking { return checking }
         let run = generation
-        let task = Task { await performChecks(); if run == generation { checking = nil } }
+        let origin = page
+        let task = Task { await performChecks(run: run, from: origin); if run == generation { checking = nil } }
         checking = task
         return task
     }
 
     func runChecksNow() async { await runChecks().value }
 
-    private func performChecks() async {
-        let run = generation
+    private func performChecks(run: Int, from origin: RelayPage) async {
+        guard current(run, origin) else { return }
         working = true
         defer { if run == generation { working = false } }
         do {
             let result = try await backend.runChecks(for: task, on: selected, banner: banner)
-            guard run == generation else { return }
+            // Expiry, revoke, decline or leaving the screen while waiting drops the late result.
+            guard current(run, origin) else { return }
             report = result
             go(.results)
         } catch {
-            guard run == generation else { return }
+            guard current(run, origin) else { return }
             self.error = error.localizedDescription
         }
     }

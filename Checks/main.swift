@@ -56,4 +56,26 @@ precondition(session.blocked && session.members == 4)
 session.adjust(-1)
 session.adjust(1)
 precondition(!session.blocked && session.members == 4)
-print("PASS all 20 pages, signed docs handoff, original and altered copies, team size rules")
+// Late async responses must not resurrect a stopped, revoked or restarted run.
+let late = RelaySession(backend: DemoBackend(latency: .milliseconds(50)))
+await late.jumpNow(.track)
+let pendingAfterRevoke = late.runChecks()
+late.go(.revoke)
+late.go(.stopped)
+await pendingAfterRevoke.value
+precondition(late.page == .stopped && late.report == nil && !late.working)
+await late.jumpNow(.track)
+let pendingAfterRestart = late.runChecks()
+late.restart()
+await pendingAfterRestart.value
+precondition(late.page == .find && late.report == nil && !late.working)
+let pendingDiscovery = late.discover()
+late.restart()
+await pendingDiscovery.value
+precondition(late.page == .find && late.devices.isEmpty && !late.searching)
+await late.jumpNow(.track)
+let shared = late.runChecks()
+precondition(late.runChecks() == shared)
+await shared.value
+precondition(late.page == .results && late.report?.passed == true)
+print("PASS all 20 pages, signed docs handoff, original and altered copies, team size rules, late async responses")
