@@ -34,7 +34,7 @@ npm test          # 20 tests, about 5 seconds, against an in-process local board
 npm run typecheck
 ```
 
-The tests need no network and no credentials. They serve `@vercel/board`'s `local()` backend over HTTP inside the test process, so each worker profile is a real Board actor with its own claims, exactly as on Vercel's board.
+The tests need no network and no credentials. They serve `@vercel/board`'s `local()` backend over HTTP inside the test process, the way `vb serve` does, so each worker profile is its own Board actor with its own claims.
 
 ## Run it locally
 
@@ -66,7 +66,7 @@ RELAY_TOKEN=<harsh> npm run relay -- approve <id>    # approves the reviewed dig
 
 `offer` keeps Harsh's Ed25519 key in `~/.config/relay/harsh-ed25519.pem` (or `RELAY_KEY_FILE`). `revoke <id>`, `decline <id>` and `show <id>` do what they say.
 
-To let a real Droid make the fix on this machine, log in to `droid` once (or set `FACTORY_API_KEY`) and start with `RELAY_AGENT=droid`. Droid gets only its own login: the example under review runs with an empty environment.
+To let a real Droid make the fix on this machine, log in to `droid` once (or set `FACTORY_API_KEY`) and start with `RELAY_AGENT=droid`. With `RELAY_RUNNER=local`, Droid runs as your user, with your home directory and its login, in a temporary copy of the example. That's for development only: the isolation comes from `RELAY_RUNNER=sandbox`. The example under review runs with an almost empty environment and Node's permission model in either runner.
 
 ## Run it against Vercel Board
 
@@ -82,15 +82,15 @@ To let a real Droid make the fix on this machine, log in to `droid` once (or set
 
 3. **Worker profiles.** `relay-fix`, `relay-review` and `relay-approval` are profiles of Relay's own principal, so they need no setup: each task's `for` is the full actor, `<principal>+<profile>`, and a profile can claim only tasks addressed to it.
 
-4. **The team's Board grant.** People and the board's own project need none. If Relay runs as another project on the team, someone with `manage` grants it the channel:
+4. **The team's Board grant.** Run locally, Relay acts as you, and a person on the team needs no grant. Deployed, Relay acts as its project, and Vercel's board answers 404 `no_board` or 403 `board_not_granted` until someone on the team grants that project the board, in each environment it runs in. Relay needs `read`, `post` and `label` in its channel, never `manage`:
 
    ```sh
-   npx vb grants create --project <relay-project-id> --environment production --can relay=read,post,label
+   npx vb grants create --project <relay-project> --environment production --can relay=read,post,label
    ```
 
-   `read`, `post` and `label` create, claim and work tasks, and change the tasks Relay made. Relay never needs `manage`.
+   `read`, `post` and `label` create, claim and work tasks, and change the tasks Relay made. The refusal itself prints the exact command for the project and environment. This step follows the Board SDK's docs and hasn't been run against a hosted board yet.
 
-5. To run workers in separate processes, start the API with `RELAY_WORKERS=` and run `npm run worker -- fix` (and `review`, `approve`) elsewhere with the same `RELAY_DATA`.
+5. To run each worker in its own process, start the API with `RELAY_WORKERS=` and run `npm run worker -- fix` (and `review`, `approve`) on the same machine, with the same `RELAY_DATA` and board.
 
 To try the Board path without Vercel, `npx vb serve` starts a local board and prints its URL. Start Relay with `BOARD_URL=<that url>` and `RELAY_BOARD=vercel`.
 

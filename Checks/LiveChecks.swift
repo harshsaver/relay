@@ -75,11 +75,21 @@ func decide(_ id: String, _ decision: String) async throws {
         await until("approval", { session.liveSnapshot?.state == "approved" })
         check(session.page == .approved && session.liveSnapshot?.approval?.digest == result.reviewedDigest, "approved the exact reviewed digest")
 
+        let approvedVersion = session.liveSnapshot!.version
+
+        print("The scene picker leaves the live handoff alone")
+        session.jump(.find)
+        await session.refreshLive()
+        check(session.page == .find && !session.docs && session.livePollKey == nil, "after a jump, polling stops and the page stays")
+        session.restart(withDocs: true)
+        await session.refreshLive()
+        check(session.page != .approved && session.liveSnapshot == nil, "after a restart, the old handoff doesn't come back")
+
         print("Relaunch resumes by ID")
         let reopened = RelaySession(live: settings)
         check(reopened.liveHandoffID == id, "the handoff ID survives a relaunch")
         await reopened.resumeLive()
-        check(reopened.page == .approved && reopened.liveSnapshot?.version == session.liveSnapshot?.version, "resume shows the same handoff, same version")
+        check(reopened.page == .approved && reopened.liveSnapshot?.version == approvedVersion, "resume shows the same handoff, same version")
 
         print("Revoke while Nova works")
         let revoking = RelaySession(live: settings)
@@ -105,6 +115,15 @@ func decide(_ id: String, _ decision: String) async throws {
         try await decide(declining.liveSnapshot!.id, "decline")
         await until("the decline", { declining.page == .declined }, refresh: declining)
         check(declining.liveSnapshot?.board.tasks == nil, "declined: no Board tasks were created")
+
+        declining.restart(withDocs: true)
+        await declining.refreshLive()
+        check(declining.page != .declined, "after Restart, a declined handoff doesn't take the screen back")
+        await declining.resumeLive()
+        check(declining.page == .declined, "Resume brings it back on purpose")
+        let launched = RelaySession(live: settings)
+        await launched.resumeLive(onlyUnfinished: true)
+        check(launched.page == .find && !launched.following, "at launch, a finished handoff doesn't take the screen")
 
         print("Approve is refused without a reviewed revision")
         declining.go(.approved)

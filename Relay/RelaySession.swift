@@ -49,12 +49,15 @@ final class RelaySession {
     private(set) var liveSnapshot: HandoffSnapshot?
     private(set) var liveHandoffID: String?
     private(set) var liveBusy = false
+    /// True while this run shows a live handoff: set by Send and Resume, cleared by Restart and
+    /// the scene picker. Nothing polls, refreshes or revokes a handoff this run doesn't follow.
+    private(set) var following = false
     var liveMessage: String?
     private static let handoffKey = "relay.live.handoff"
     var isLive: Bool { liveSettings.enabled && docs }
     /// Changes while a live handoff can still move, so the app polls it.
     var livePollKey: String? {
-        guard liveSettings.enabled, let id = liveHandoffID, liveSnapshot?.finished != true else { return nil }
+        guard liveSettings.enabled, following, let id = liveHandoffID, liveSnapshot?.finished != true else { return nil }
         return id
     }
 
@@ -95,6 +98,7 @@ final class RelaySession {
         members = 4
         blocked = false
         error = nil
+        following = false
         liveSnapshot = nil
         liveMessage = nil
         do {
@@ -247,6 +251,7 @@ final class RelaySession {
     /// In live mode these steps ask the Relay API instead of changing local state.
     /// Accepting happens on the recipient's own client, never on this phone.
     private func interceptLive(_ next: RelayPage) -> Bool {
+        guard next == .receive || following else { return false }
         switch next {
         case .receive:
             Task { @MainActor in await sendLive() }
@@ -282,6 +287,7 @@ final class RelaySession {
         do {
             let snapshot = try await LiveClient(settings: liveSettings).send(settings: liveSettings)
             remember(snapshot.id)
+            following = true
             liveSnapshot = nil
             deadline = nil
             liveMessage = nil
@@ -294,7 +300,7 @@ final class RelaySession {
 
     /// Reads the handoff again. A failed read says so without implying the work stopped.
     @MainActor func refreshLive() async {
-        guard liveSettings.enabled, let id = liveHandoffID else { return }
+        guard liveSettings.enabled, following, let id = liveHandoffID else { return }
         do {
             let snapshot = try await LiveClient(settings: liveSettings).handoff(id)
             if liveMessage?.hasPrefix("Can’t reach Relay") == true { liveMessage = nil }
@@ -304,13 +310,15 @@ final class RelaySession {
         }
     }
 
-    /// After a relaunch: the same handoff, by its ID, wherever it stands.
-    @MainActor func resumeLive() async {
+    /// After a relaunch: the same handoff, by its ID, wherever it stands. At launch, only one
+    /// that can still move takes the screen; the Resume button opens a finished one too.
+    @MainActor func resumeLive(onlyUnfinished: Bool = false) async {
         guard liveSettings.enabled, let id = liveHandoffID else { return }
         do {
             let snapshot = try await LiveClient(settings: liveSettings).handoff(id)
-            docs = true
-            liveSnapshot = nil
+            if onlyUnfinished && snapshot.finished { return }
+            restart(withDocs: true)
+            following = true
             try? record("Resumed handoff", "Harsh", id)
             apply(snapshot, route: true)
         } catch {
@@ -319,7 +327,7 @@ final class RelaySession {
     }
 
     @MainActor func revokeLive() async {
-        guard let id = liveHandoffID, !liveBusy else { return }
+        guard following, let id = liveHandoffID, !liveBusy else { return }
         liveBusy = true
         defer { liveBusy = false }
         do {
@@ -333,7 +341,7 @@ final class RelaySession {
 
     /// Approves the exact revision the reviewer passed. The server refuses any other.
     @MainActor func approveLive() async {
-        guard let id = liveHandoffID, let snapshot = liveSnapshot, snapshot.reviewed,
+        guard following, let id = liveHandoffID, let snapshot = liveSnapshot, snapshot.reviewed,
               let digest = snapshot.result?.reviewedDigest else {
             liveMessage = "There’s no reviewed revision to approve yet."
             return

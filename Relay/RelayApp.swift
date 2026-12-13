@@ -75,7 +75,7 @@ private struct RelayRoot: View {
             Task { await session.refreshLive() }
         }
         // After a relaunch, pick the live handoff up again by its ID.
-        .task { await session.resumeLive() }
+        .task { await session.resumeLive(onlyUnfinished: true) }
         // Polling is enough: the server's snapshot drives each step until the handoff finishes.
         .task(id: session.livePollKey) {
             guard session.livePollKey != nil else { return }
