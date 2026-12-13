@@ -1,0 +1,93 @@
+:root{
+ --top:max(10px,env(safe-area-inset-top));
+ --bottom:max(10px,env(safe-area-inset-bottom));
+ -webkit-text-size-adjust:100%;
+ -webkit-user-select:none;
+ -webkit-touch-callout:none;
+}
+html,body,#app,#lab{height:100%;overflow:hidden;overscroll-behavior:none}
+#lab{display:block;height:100dvh;min-height:0}
+.deckbar,.player{display:none}
+#center,#deviceBox,#deviceBox .wrap,.panel{width:100%!important;height:100%!important;position:absolute;inset:0;min-height:0;transform:none!important}
+#center{padding:0}
+.panel{padding:calc(var(--top) + 8px) 20px calc(var(--bottom) + 16px);border:0;border-radius:0;box-shadow:none}
+.top{height:46px;padding:0;gap:3px}
+.top .brand{font-weight:690;font-size:23px;min-height:44px}
+.phone-tools,.open-docs,.phone-menu,#quick,#quick button,.signed{display:flex;align-items:center;justify-content:center;gap:8px}
+.phone-menu,.open-docs,.change-device,#quick button,.docs header button{background:var(--glass);border:1px solid var(--edge);box-shadow:0 2px 8px #0016440c;min-height:44px;border-radius:25px;backdrop-filter:blur(16px);font-weight:600}
+.phone-menu,.docs header button{width:44px}
+.phone-menu span{font-size:14px;letter-spacing:1px}
+.open-docs,.change-device{padding:0 14px;font-size:15px}
+.change-device{color:var(--ink);font-size:13px;padding:0 10px}
+.main{gap:clamp(15px,3vh,32px)}
+.map-field{height:100%}
+.map-heading{font-size:29px}
+.map-caption p{font-size:15px}
+.map-caption .label{margin-bottom:5px}
+.map-shelf,.map-shelf:has(.map-back){padding:21px;border-radius:30px;gap:20px}
+.map-shelf:has(.map-back){gap:14px;padding-inline:16px}
+.map-shelf:has(.map-back) .map-heading{font-size:24px}
+.map-back{width:44px;height:44px}
+.pin-name{font-size:14px}
+.pin-disc{width:67px;height:67px}
+.pin-hardware{scale:1.16}
+.top:has(+ .main .map-field) .brand{background:var(--glass);padding:0 14px 0 11px;border-radius:30px;backdrop-filter:blur(18px);box-shadow:0 2px 8px #0016440a}
+.actions button{min-height:55px;font-size:17px;letter-spacing:-.02em}
+.owner,.hint,.card p,.row,.source p,.actionlink,.calls button,.trail .station>span,.guard{font-size:15px}
+.card,.ticket{padding:20px;gap:8px;border-radius:25px;backdrop-filter:blur(20px);box-shadow:0 4px 22px #30357308}
+.title{font-size:34px;font-weight:690}
+.label,.mono{font-size:14px}
+.card h3,.source b{font-size:19px}
+.row{min-height:37px;line-height:1.2}
+.row span:last-child{flex-shrink:0}
+.ledger .row{font-size:14px}
+.ticket{touch-action:none}
+.tileicon{width:46px;height:46px;border-radius:15px}
+.waves{height:calc(var(--size) + 106px)}
+.waves>.orb,.waves>.rings{scale:1.23}
+.sat{top:42%;font-size:14px}
+.sat:first-of-type{left:3%}
+.sat:last-of-type{right:3%}
+.calls{padding-bottom:12px}
+.calls button span{width:68px;height:68px}
+.actionlink,.pick{min-height:44px}
+.signed{margin-top:11px;color:var(--green);font-size:14px;font-weight:550}
+#menus{padding:calc(var(--top) + 7px) 14px calc(var(--bottom) + 7px)}
+#menus .list{padding:17px;border-radius:28px;max-height:calc(100dvh - var(--top) - var(--bottom) - 32px);overscroll-behavior:contain}
+#menus h3{font-size:24px}
+#menus .circle{width:44px;height:44px}
+#quick{margin:15px 0 4px}
+#quick button{min-width:44px;color:var(--blue);background:var(--faint)}
+#quick button:first-child{flex:1}
+.choices button{min-height:44px;font-size:13px;padding:8px 6px}
+@media(max-height:760px),(max-width:370px){
+ .panel{padding:calc(var(--top) + 3px) 15px calc(var(--bottom) + 7px)}
+ .main{gap:13px}
+ .card,.ticket{padding:14px 16px;gap:6px}
+ .title{font-size:28px}
+ .owner,.card p,.hint,.row,.source p,.label{font-size:14px}
+ .card h3,.source b{font-size:17px}
+ .actions button{min-height:49px;font-size:15px}
+ .waves{height:calc(var(--size) + 51px)}
+ .waves>.orb,.waves>.rings{scale:1}
+ .row{min-height:30px}
+ .map-shelf{padding:16px;gap:15px}
+ .map-heading{font-size:25px}
+ .map-shelf:has(.map-back) .map-heading{font-size:20px}
+ .top .brand{font-size:19px}
+ .change-device{font-size:12px}
+ .sat{font-size:12px}
+ .pin-disc{width:57px;height:57px}
+}
+@media(max-height:590px){.main{overflow:auto;display:flex;justify-content:safe center}.main>*{flex-shrink:0}.map-field{min-height:240px}.top{height:44px}.waves{height:calc(var(--size) + 24px)}}
+@media(min-width:550px){#lab{max-width:480px;margin:auto}}
+.docs{position:fixed;inset:0;margin:0 auto;width:100%;max-width:520px;max-height:none;height:100dvh;border:0;padding:calc(var(--top) + 12px) 18px calc(var(--bottom) + 24px);background:radial-gradient(ellipse at 0 15%,var(--backB),transparent 50%),linear-gradient(var(--backA),var(--paper));color:var(--ink);font-size:16px}
+.docs header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.docs header button{font-size:22px}
+.docs h1{margin:9px 0;font-size:32px;letter-spacing:-.04em}
+.docs .card{margin-top:18px}
+.docs .card header{margin:0}
+.docs header .run{min-width:80px;font-size:15px;background:#0573f5;color:white}
+.docs pre{font-size:13px;overflow:auto}
+.docs strong{color:var(--blue)}
+.docs .actions{margin-top:10px}

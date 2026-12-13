@@ -1,0 +1,18 @@
+{
+  "name": "relay-handoff-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs && node ios.mjs",
+    "test": "node verify.mjs",
+    "pdf": "node handoff.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.0.1",
+    "@noble/post-quantum": "^0.5.4",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.91.0",
+    "playwright-core": "^1.66.0"
+  }
+}

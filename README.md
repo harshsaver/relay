@@ -4,6 +4,10 @@
 
 This repo contains the native SwiftUI iPhone app for Sleigh the Backlog. [Issue #1](https://github.com/harshsaver/relay/issues/1) tracks the live handoff through [Vercel Board](https://github.com/vercel/board). The backend starting point is the [handoff contract](docs/board-handoff.md).
 
+## Original browser prototypes
+
+The [prototype directory](prototype/) contains the [Mac](prototype/dist/Relay-Prototype.html), [240 × 240 Muse Charm concept](prototype/dist/Relay-ESP32.html) and [phone](prototype/dist/RelayPhone.html) previews. Download an HTML file and open it locally. The prototypes preserve the original visual design and demo names. They are separate from the SwiftUI app.
+
 ## Try the demo
 
 1. Open `Relay.xcodeproj` in Xcode 26. Select the Relay scheme, your development team and an iPhone running iOS 17 or later. Run the app. It uses system frameworks only.

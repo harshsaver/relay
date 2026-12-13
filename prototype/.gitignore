@@ -1,0 +1,13 @@
+node_modules/
+dist/*
+!dist/Relay-Prototype.html
+!dist/Relay-ESP32.html
+!dist/RelayPhone.html
+film/
+*.f32
+*.webm
+*.mov
+*.mp4
+*.wav
+*.mp3
+Relay-Phone-QR.png
