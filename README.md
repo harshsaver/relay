@@ -8,8 +8,8 @@ This repo contains the native SwiftUI iPhone app for Sleigh the Backlog. [Issue 
 
 1. Open `Relay.xcodeproj` in Xcode 26. Select the Relay scheme, your development team and an iPhone running iOS 17 or later. Run the app. It uses system frameworks only.
 2. Tap **Docs → Run**. Line 3 passes `message` to the sample Messenger SDK, which expects `text`.
-3. Tap **Hand Off → Rich’s Mac → Meet Nova → Add Nova**. Drag the task onto Nova or tap **Review task**.
-4. Tap **Send to Nova → Accept & run → View result → Run fix in Docs**. The local check runs again with `text`. Approve the preview.
+3. Tap **Hand Off → Rich’s Mac → Meet Rich’s agent → Add Rich’s agent**. Drag the task onto the orb or tap **Review task**.
+4. Tap **Send to Rich’s agent → Accept & run → View result → Run fix in Docs**. The local check runs again with `text`. Approve the preview.
 5. Open **Activity → Alter a copy → Verify original**. The modified copy fails signature verification. You can export the original log.
 
 Starting with **Find Nearby** instead opens the team sign-up example. The ellipsis menu can jump to a scene, including decline, revoke and connection loss. Each jump starts a new demo run.
@@ -18,8 +18,9 @@ Starting with **Find Nearby** instead opens the team sign-up example. The ellips
 
 | Component | Behavior |
 | --- | --- |
-| [Discovery](Relay/Discovery.swift) | The map, pins and Nova orb are drawn in SwiftUI. Nearby devices are examples. |
+| [Discovery](Relay/Discovery.swift) | The map, pins and agent orb are drawn in SwiftUI. Nearby devices are examples. |
 | [Docs](Relay/DocsView.swift) | A local fixture checks the field and expected payload. It sends no message. |
+| [Backend interface](Relay/Backend.swift) | `RelayBackend` separates discovery, task contents and checks from the views. `DemoBackend` currently provides all three. |
 | [Session](Relay/RelaySession.swift) | The phone plays both roles. Acceptance, expiry, revocation, test results and review are local state transitions. |
 | [Receipts](Relay/Receipts.swift) | CryptoKit encrypts the packet and signs a hash-linked activity log. Both endpoints and all demo keys live on one phone. |
 | [Handoff](Relay/HandoffView.swift) | Agent calls, Board status and Sandbox progress are simulated. No code is published. |
@@ -32,7 +33,7 @@ From the repository root on a Mac with Xcode 26, run the following. The checks u
 
 ```sh
 work="$(mktemp -d)"
-xcrun swiftc -j 1 Relay/Receipts.swift Relay/RelaySession.swift Checks/main.swift -o "$work/relay-checks"
+xcrun swiftc -j 1 Relay/Receipts.swift Relay/Backend.swift Relay/RelaySession.swift Checks/main.swift -o "$work/relay-checks"
 "$work/relay-checks"
 ```
 

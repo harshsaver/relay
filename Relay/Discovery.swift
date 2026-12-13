@@ -14,6 +14,10 @@ struct DiscoveryView: View {
     let discover: () -> Void
     let back: () -> Void
     let select: (String) -> Void
+    /// Devices returned by `RelayBackend.nearbyDevices()`.
+    var devices: [NearbyDevice] = DemoBackend.devices
+    /// True while discovery is in flight.
+    var searching = false
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,12 +35,12 @@ struct DiscoveryView: View {
             )
 
             ZStack(alignment: .topLeading) {
-                DiscoLocator(found: found, compact: compact)
+                DiscoLocator(found: found || searching, compact: compact)
                     .position(x: field.minX + field.width * 0.49, y: field.minY + field.height * 0.46)
                     .allowsHitTesting(false)
 
                 if found {
-                    ForEach(DiscoPin.all) { pin in
+                    ForEach(DiscoPin.layout(devices)) { pin in
                         Button { select(pin.id) } label: {
                             DiscoPinView(pin: pin, compact: compact)
                         }
@@ -91,7 +95,7 @@ struct DiscoveryView: View {
                     .accessibilityLabel("Back to empty map")
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("3 nearby devices")
+                        Text(devices.count == 1 ? "1 nearby device" : "\(devices.count) nearby devices")
                             .font(.system(size: compact ? 20 : 24, weight: .bold))
                             .tracking(-0.6)
                         if !compact { brief }
@@ -114,9 +118,13 @@ struct DiscoveryView: View {
                     }
                     Button(action: discover) {
                         HStack(spacing: 8) {
-                            Image(systemName: "antenna.radiowaves.left.and.right")
-                                .font(.system(size: 17, weight: .semibold))
-                            Text("Find Nearby").font(.system(size: 17, weight: .semibold))
+                            if searching {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "antenna.radiowaves.left.and.right")
+                                    .font(.system(size: 17, weight: .semibold))
+                            }
+                            Text(searching ? "Searching…" : "Find Nearby").font(.system(size: 17, weight: .semibold))
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 52)
@@ -133,7 +141,8 @@ struct DiscoveryView: View {
                         .shadow(color: Color(discoHex: 0x185CD6).opacity(0.25), radius: 5, y: 2)
                     }
                     .buttonStyle(DiscoPressStyle())
-                    .accessibilityLabel("Find Nearby")
+                    .disabled(searching)
+                    .accessibilityLabel(searching ? "Searching for nearby devices" : "Find Nearby")
                 }
                 .padding(compact ? 16 : 21)
             }
@@ -195,19 +204,26 @@ private struct DiscoPin: Identifiable {
     let delay: Double
     let screen: [Gradient.Stop]
 
-    static let all: [DiscoPin] = [
-        DiscoPin(id: "muse", label: "Harsh’s Muse", kind: .muse, x: 0.22, y: 0.26, delay: 0.09, screen: []),
-        DiscoPin(id: "rich", label: "Rich’s Mac", kind: .laptop, x: 0.79, y: 0.35, delay: 0.27, screen: [
-            .init(color: Color(discoHex: 0x564CE0), location: 0.2),
-            .init(color: Color(discoHex: 0xA596FF), location: 0.4),
-            .init(color: Color(discoHex: 0x52E6FC), location: 0.8),
-        ]),
-        DiscoPin(id: "x", label: "X’s Mac", kind: .laptop, x: 0.39, y: 0.79, delay: 0.46, screen: [
-            .init(color: Color(discoHex: 0x731A8D), location: 0),
-            .init(color: Color(discoHex: 0xFB699B), location: 0.48),
-            .init(color: Color(discoHex: 0xFFB885), location: 1),
-        ]),
+    /// Map slots matching discovery.js; extra devices wrap around with an offset.
+    private static let slots: [(CGFloat, CGFloat)] = [(0.22, 0.26), (0.79, 0.35), (0.39, 0.79), (0.74, 0.7), (0.3, 0.52)]
+    private static let screens: [[Gradient.Stop]] = [
+        [.init(color: Color(discoHex: 0x564CE0), location: 0.2),
+         .init(color: Color(discoHex: 0xA596FF), location: 0.4),
+         .init(color: Color(discoHex: 0x52E6FC), location: 0.8)],
+        [.init(color: Color(discoHex: 0x731A8D), location: 0),
+         .init(color: Color(discoHex: 0xFB699B), location: 0.48),
+         .init(color: Color(discoHex: 0xFFB885), location: 1)],
     ]
+
+    static func layout(_ devices: [NearbyDevice]) -> [DiscoPin] {
+        devices.enumerated().map { i, device in
+            let slot = slots[i % slots.count]
+            let wrap = CGFloat(i / slots.count) * 0.06
+            return DiscoPin(id: device.id, label: device.name, kind: device.kind == .tablet ? .muse : .laptop,
+                            x: min(0.9, slot.0 + wrap), y: min(0.9, slot.1 + wrap),
+                            delay: 0.09 + Double(i) * 0.18, screen: screens[i % screens.count])
+        }
+    }
 }
 
 private struct DiscoPinView: View {

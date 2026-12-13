@@ -111,7 +111,7 @@ struct TaskEnvelope {
 
     init(payload: Data, device: String, now: Date = Date()) throws {
         let deadline = now.addingTimeInterval(600)
-        let info = Data("Relay/v1/T-17/\(device)/Nova/\(UUID())/\(deadline.timeIntervalSince1970)".utf8)
+        let info = Data("Relay/v1/T-17/\(device)/agent/\(UUID())/\(deadline.timeIntervalSince1970)".utf8)
         expiry = deadline
         if #available(iOS 26.0, macOS 26.0, *) {
             let key = try XWingMLKEM768X25519.PrivateKey.generate()

@@ -4,7 +4,7 @@
 
 ## The user experience
 
-Harsh runs a broken example on his phone and hands it to Rich’s agent, Nova. Rich accepts on a second authenticated client. Harsh can close the app. Nova proposes a one-line change, another agent tests it, and Harsh returns to the same example to approve the reviewed version. Approval stops at the preview.
+Harsh runs a broken example on his phone and hands it to Rich’s agent. Rich accepts on a second authenticated client. Harsh can close the app. Rich’s agent proposes a one-line change, another agent tests it, and Harsh returns to the same example to approve the reviewed version. Approval stops at the preview.
 
 The one thing to prove is **continuity across devices**. A new process should be able to resume the real run using only the handoff ID and its own authorized session.
 
@@ -62,7 +62,8 @@ When ready, return a result with `sourceRevision`, `candidateDigest`, `reviewedD
 
 ## iOS integration boundary
 
-- [RelaySession.swift](../Relay/RelaySession.swift) currently advances local state through `go(_:)`. Introduce a live client alongside the demo. Route Send, Accept, Decline, Revoke and Approve through that client. Display waiting and retry states until the server responds.
+- Start with [RelayBackend](../Relay/Backend.swift). Implement `LiveBackend` alongside `DemoBackend` and inject it through `RelaySession(backend:)`. The existing protocol covers discovery, task construction and checks. Add offer, decision, status, revoke and approve operations, or inject a companion handoff client. Carry a server-issued ID across these calls. Use stable agent IDs for routing and the selected owner's name for display.
+- [RelaySession.swift](../Relay/RelaySession.swift) advances local state through `go(_:)`. In live mode, create the offer when the sender taps Send. Start work only after the recipient accepts. Fetching results must resume that run. Keep Revoke available while work is pending. Persist the handoff ID and highest applied snapshot version. Use waiting, retry and terminal states to reflect the server response.
 - [DocsView.swift](../Relay/DocsView.swift) currently swaps a field based on a Boolean. In live mode display and test the returned revision. Do not turn a local Boolean into proof that the reviewer passed.
 - [Receipts.swift](../Relay/Receipts.swift) keeps the recipient key and decryption closure on the phone. This is a local demonstration. A real encrypted transfer needs a registered recipient key, a portable envelope, explicit recipient authorization for the sandbox and a verified receipt. Until then use only the public fixture and label the live transport accurately. Never upload demo private keys.
 - [Actions.swift](../Relay/Actions.swift) and [HandoffView.swift](../Relay/HandoffView.swift) own the buttons and presentation. A separate signed-in browser or CLI can be the recipient during the hackathon.

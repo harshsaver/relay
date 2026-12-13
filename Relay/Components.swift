@@ -72,11 +72,12 @@ struct InfoCard: View {
 }
 
 struct Trail: View {
+    var owner = "Rich"
     var body: some View {
         HStack(spacing: 0) {
             station("iphone", name: "Harsh")
             connector
-            station("checkmark.circle.fill", name: "Rich")
+            station("checkmark.circle.fill", name: owner)
             connector
             NovaOrb(size: 72).overlay(alignment: .bottom) { marker("Sandbox") }
         }

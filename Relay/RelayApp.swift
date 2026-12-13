@@ -18,8 +18,9 @@ private struct RelayRoot: View {
         ZStack(alignment: .top) {
             if session.page.map {
                 DiscoveryView(found: session.page == .devices, docs: session.docs,
-                              discover: { session.go(.devices) }, back: { session.go(.find) },
-                              select: session.select)
+                              discover: { session.discover() }, back: { session.go(.find) },
+                              select: session.select,
+                              devices: session.devices, searching: session.searching)
             } else {
                 Backdrop()
                 HandoffView(session: session)
@@ -97,14 +98,14 @@ private struct RelayRoot: View {
             } else if session.page == .nearby {
                 Button { session.go(.devices) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: session.device.contains("Muse") ? "square" : "laptopcomputer")
+                        Image(systemName: session.selected.kind == .tablet ? "square" : "laptopcomputer")
                         Text(session.device).lineLimit(1).minimumScaleFactor(0.7)
                         Image(systemName: "chevron.down").font(.caption2.bold())
                     }
                     .font(.footnote.weight(.semibold)).padding(.horizontal, 12).frame(height: 44).bubble()
                 }
             } else if session.page == .receive {
-                Label("Rich’s Mac", systemImage: "laptopcomputer").font(.footnote.weight(.medium))
+                Label(session.device, systemImage: "laptopcomputer").font(.footnote.weight(.medium))
             }
             Button { session.menu = true } label: {
                 Image(systemName: "ellipsis").font(.headline.bold()).frame(width: 44, height: 44).bubble()

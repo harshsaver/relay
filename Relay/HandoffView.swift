@@ -11,6 +11,8 @@ struct HandoffView: View {
     private var page: RelayPage { session.page }
     private var docs: Bool { session.docs }
     private var go: (RelayPage) -> Void { session.go }
+    private var agentName: String { session.agent.name }
+    private var owner: String { session.agent.owner }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -44,25 +46,25 @@ struct HandoffView: View {
         switch page {
         case .nearby:
             agent(hero, satellites: true)
-            InfoCard("Nearby agents", "Rich is sharing Nova", "Exchange contact cards to send task requests. Access stays off until Rich accepts.", centered: true)
+            InfoCard("Nearby agents", "\(owner) is sharing an agent", "Exchange contact cards to send task requests. Access stays off until \(owner) accepts.", centered: true)
         case .intro:
             agent(hero)
-            InfoCard("Contact request", "Rich shared Nova with you", "Adding Nova lets you request help. Rich approves each task.")
+            InfoCard("Contact request", "\(owner) shared their agent with you", "Adding \(agentName) lets you request help. \(owner) approves each task.")
         case .identity:
             agent(hero * 0.79)
             Tray("Agent identity") {
                 detail("key", "Run key", session.run?.keyID ?? "Unavailable")
                 rule
-                detail("checkmark.shield", "Owner", "Rich Lira")
+                detail("checkmark.shield", "Owner", session.agent.ownerFullName)
                 rule
                 detail("lock", "Project access", "None")
             }
         case .drop:
             agent(hero)
             ticket
-            caption("Drag the task onto Nova or tap to review.")
+            caption("Drag the task onto \(agentName) or tap to review.")
         case .packet:
-            Crown("Send to Nova?", docs ? "Docs That Run · T-17" : "Vercel Board · T-17", diameter: hero * 0.72)
+            Crown("Send to \(agentName)?", "\(session.task.source) · \(session.task.id)", diameter: hero * 0.72)
             Tray(session.name) {
                 ForEach(session.items.indices, id: \.self) { i in
                     if i > 0 { rule }
@@ -76,10 +78,10 @@ struct HandoffView: View {
                     .font(.subheadline.weight(.medium)).foregroundStyle(Palette.green)
             }
         case .receive:
-            Crown("Accept task?", "Harsh → Nova · T-17", diameter: hero * 0.84)
+            Crown("Accept task?", "Harsh → \(agentName) · T-17", diameter: hero * 0.84)
             Tray("From Harsh") {
                 Text(session.name).font(.title3.bold())
-                Text(docs ? "Nova can edit a copy of send.ts and rerun the check. Only Rich can publish." : "Nova can edit a copy, run tests and return a preview. Only Harsh can ship.")
+                Text(docs ? "\(agentName) can edit a copy of send.ts and rerun the check. Nothing is published." : "\(agentName) can edit a copy, run tests and return a preview. Only Harsh can ship.")
                     .font(.subheadline).foregroundStyle(Palette.soft).fixedSize(horizontal: false, vertical: true)
                 rule
                 HStack {
@@ -91,20 +93,20 @@ struct HandoffView: View {
             Label(TaskEnvelope.postQuantum ? "Post-quantum encrypted" : "Encrypted on this device", systemImage: "lock.fill")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.green)
         case .track:
-            Trail()
+            Trail(owner: owner)
             Tray("Find My Agent · T-17") {
-                Text(docs ? "Nova is checking line 3" : "Nova is testing the fix").font(.title3.bold())
+                Text(docs ? "\(agentName) is checking line 3" : "\(agentName) is testing the fix").font(.title3.bold())
                 Text("Vercel Sandbox · sbx-17 · Simulation").font(.subheadline).foregroundStyle(Palette.soft)
                 rule
-                detail("checkmark.circle", "Rich accepted", "Access on", color: Palette.green)
+                detail("checkmark.circle", "\(owner) accepted", "Access on", color: Palette.green)
                 detail("lock", "Production access", "Off")
             }
             activity
         case .call:
-            Crown("Nova", "Incoming call · Rich’s agent", diameter: hero)
+            Crown(agentName, "Incoming call · \(session.device)", diameter: hero)
             InfoCard("FaceTime for agents", "One quick decision", "Where should people see the team limit?", centered: true)
         case .talk:
-            Crown("Nova", "Connected · Audio simulation", diameter: hero * 0.6)
+            Crown(agentName, "Connected · Audio simulation", diameter: hero * 0.6)
             Waveform()
             Tray("Where should the limit appear?") {
                 Text("“This team already has four members.”").font(.headline)
@@ -113,19 +115,15 @@ struct HandoffView: View {
                 placement(true, "In a banner", "text.bubble")
             }
         case .results:
-            Crown(docs ? "Fix ready" : "Checks passed", docs ? "Docs That Run · T-17" : "Nova · Access ended", diameter: hero * 0.82)
-            if docs {
-                Tray("send.ts · Line 3") {
-                    Text("Use the SDK’s text field").font(.headline)
-                    detail("minus", "message", "Unknown field", color: Palette.red)
-                    rule
-                    detail("checkmark", "text", "Recognized", color: Palette.green)
+            Crown(docs ? "Fix ready" : "Checks passed", docs ? "Docs That Run · T-17" : "\(agentName) · Access ended", diameter: hero * 0.82)
+            Tray(docs ? "send.ts · Line 3" : "Preview ready · T-17") {
+                if docs { Text("Use the SDK’s text field").font(.headline) }
+                ForEach(Array((session.report?.lines ?? []).enumerated()), id: \.offset) { i, line in
+                    if i > 0 { rule }
+                    detail(docs ? (line.passed ? "checkmark" : "minus") : "checkmark.circle", line.label, line.value,
+                           color: line.passed ? Palette.green : Palette.red)
                 }
-            } else {
-                Tray("Preview ready · T-17") {
-                    detail("checkmark.circle", "4 people", "Accepted", color: Palette.green)
-                    rule
-                    detail("checkmark.circle", "5th person", "Blocked", color: Palette.green)
+                if !docs {
                     rule
                     detail("text.bubble", "Message", session.banner ? "Banner" : "Below roster")
                 }
@@ -141,19 +139,19 @@ struct HandoffView: View {
             }
         case .approved:
             Crown("Approved", "By Harsh · T-17", diameter: hero)
-            InfoCard("T-17 · Local demo", "Preview approved", docs ? "You approved the example. Rich still controls publication." : "The checks and approval are recorded. Production is unchanged.", centered: true)
+            InfoCard("T-17 · Local demo", "Preview approved", docs ? "You approved the example. Nothing was published." : "The checks and approval are recorded. Production is unchanged.", centered: true)
         case .audit, .tamper:
             auditContent(hero: hero)
         case .revoke:
-            Crown("Stop Nova?", "Vercel Sandbox · sbx-17", diameter: hero * 0.88)
-            InfoCard("Revoke access", "Stop this run", "End Nova’s permission to work on T-17. Keep your original files and test.")
+            Crown("Stop \(agentName)?", "Vercel Sandbox · sbx-17", diameter: hero * 0.88)
+            InfoCard("Revoke access", "Stop this run", "End \(agentName)’s permission to work on T-17. Keep your original files and test.")
         case .offline:
             Crown("Signal lost", "Last seen in Vercel Sandbox", diameter: hero, muted: true)
             InfoCard("Find My Agent", "Status unknown", "Reconnect to confirm the state of this run before issuing another grant.")
         case .stopped, .declined:
             Crown(page == .declined ? "Task declined" : session.expired ? "Access expired" : "Access revoked",
                   "T-17 · No active grant", diameter: hero, muted: true)
-            InfoCard("Work saved", page == .declined ? "Rich declined" : "Run stopped", "Your original files and failing test are still available on Harsh’s device.")
+            InfoCard("Work saved", page == .declined ? "\(owner) declined" : "Run stopped", "Your original files and failing test are still available on Harsh’s device.")
         case .find, .devices: EmptyView()
         }
     }
@@ -168,27 +166,29 @@ struct HandoffView: View {
                     .onTapGesture { if satellites { go(.intro) } }
                     .accessibilityHidden(true)
                 if satellites {
+                    let others = session.otherAgents
                     HStack {
-                        satellite("Atlas", -60)
+                        if let first = others.first { satellite(first.name, -60) }
                         Spacer()
-                        satellite("Mira", 125)
-                    }.padding(.horizontal, 16).offset(y: 23)
+                        if others.count > 1 { satellite(others[1].name, 125) }
+                    }.padding(.horizontal, 8).offset(y: 23)
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, size * 0.31)
-            Text("Nova").font(.largeTitle.bold()).tracking(-1.1)
+            Text(agentName).font(.largeTitle.bold()).tracking(-1.1)
+                .lineLimit(1).minimumScaleFactor(0.7)
                 .overlay(alignment: .trailing) {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.bell).font(.title3).offset(x: 29)
                 }
-            caption("Rich Lira’s agent · Factory Droid")
+            caption("\(session.agent.ownerFullName) · \(session.agent.runtime)")
         }
     }
 
     private func satellite(_ name: String, _ hue: Double) -> some View {
         VStack(spacing: 11) {
             NovaOrb(size: 44, rings: false).hueRotation(.degrees(hue))
-            Text(name).font(.footnote.weight(.medium)).foregroundStyle(Palette.soft)
+            Text(name).font(.footnote.weight(.medium)).foregroundStyle(Palette.soft).fixedSize()
         }
     }
 

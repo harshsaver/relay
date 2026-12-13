@@ -26,16 +26,22 @@ copy = log.archive
 copy.receipts.removeLast()
 precondition(!log.accepts(copy))
 print("PASS \(log.algorithm), HPKE, expiry, replay, mismatched task, JSON round trip, alteration, truncation")
-let session = RelaySession()
+let session = RelaySession(backend: DemoBackend(latency: .zero))
 for page in RelayPage.allCases {
-    session.jump(page)
+    await session.jumpNow(page)
     precondition(session.error == nil && session.page == page)
     if page == .audit { precondition(session.valid) }
     if page == .tamper { precondition(!session.valid) }
 }
 session.restart(withDocs: true)
+await session.discoverNow()
+precondition(session.page == .devices && session.devices.count == 3)
 session.select("rich")
-for page in [RelayPage.intro, .drop, .packet, .receive, .track, .results, .preview] { session.go(page) }
+precondition(session.agent.name == "Rich’s agent")
+for page in [RelayPage.intro, .drop, .packet, .receive, .track] { session.go(page) }
+await session.runChecksNow()
+precondition(session.page == .results && session.report?.passed == true)
+session.go(.preview)
 precondition(session.document == .fixed)
 session.go(.approved)
 session.go(.audit)
@@ -44,7 +50,7 @@ session.go(.tamper)
 precondition(!session.valid)
 session.go(.audit)
 precondition(session.valid)
-session.jump(.preview)
+await session.jumpNow(.preview)
 session.adjust(1)
 precondition(session.blocked && session.members == 4)
 session.adjust(-1)

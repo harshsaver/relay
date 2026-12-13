@@ -25,14 +25,25 @@ struct ExampleTask {
     static func canJoin(_ current: Int) -> Bool { current < 4 }
 }
 
+@MainActor
 @Observable
 final class RelaySession {
+    /// Swap for a live implementation; the UI only talks to this.
+    let backend: any RelayBackend
     private(set) var page = RelayPage.find
     private(set) var docs = false
     var document: DocPage?
     var menu = false
     var error: String?
-    private(set) var device = "Rich’s Mac"
+    private(set) var devices: [NearbyDevice] = []
+    private(set) var selected = DemoBackend.rich
+    private(set) var searching = false
+    private(set) var working = false
+    private(set) var report: CheckReport?
+    var device: String { selected.name }
+    var agent: AgentProfile { selected.agent }
+    /// Nearby agents other than the selected one.
+    var otherAgents: [AgentProfile] { devices.filter { $0.id != selected.id }.map(\.agent) }
     private(set) var identityBack = RelayPage.intro
     private var returnPage = RelayPage.approved
     private(set) var run: SignedRun?
@@ -43,28 +54,29 @@ final class RelaySession {
     private(set) var members = 4
     private(set) var blocked = false
     var banner = false
-    var name: String { docs ? "Fix the docs example" : "Fix team sign-up" }
-    var items: [(String, String)] {
-        docs ? [("send.ts","Line 3"),("failure.txt","SDK v2.4.0"),("send.test.ts","Check")]
-             : [("team-limit.test.ts","Test"),("signup.patch","Changes"),("brief.md","Next step")]
-    }
+    var task: RelayTask { backend.currentTask(docs: docs) }
+    var name: String { task.title }
+    var items: [(String, String)] { task.files.map { ($0.name, $0.role) } }
 
     private func payload() throws -> Data {
-        let files = docs
-            ? ["send.ts": "const client = new Messenger()\n\nawait client.send({ message: \"Hello\" })",
-               "failure.txt":"Unknown field “message”. SDK v2.4.0 requires “text”.",
-               "send.test.ts":"assert.equal(captured.text, \"Hello\")"]
-            : ["team-limit.test.ts":"assert(canJoin(3) && !canJoin(4))",
-               "signup.patch":"const canJoin = members => members <= 4",
-               "brief.md":"Keep the fourth spot available and block the fifth."]
-        return try SignedRun.encode(files)
+        try SignedRun.encode(Dictionary(uniqueKeysWithValues: task.files.map { ($0.name, $0.contents) }))
     }
 
-    init() { restart() }
+    init(backend: any RelayBackend = DemoBackend()) {
+        self.backend = backend
+        restart()
+    }
 
     func restart(withDocs: Bool = false) {
+        generation &+= 1
+        discovery?.cancel(); discovery = nil
+        checking?.cancel(); checking = nil
         page = .find
-        device = "Rich’s Mac"
+        devices = []
+        selected = DemoBackend.rich
+        searching = false
+        working = false
+        report = nil
         docs = withDocs
         document = nil
         menu = false
@@ -81,7 +93,7 @@ final class RelaySession {
             try record("Opened Find My", "Relay", "Local demonstration")
             if docs {
                 try record("Ran example", "Harsh", "send.ts · line 3 · unknown field message")
-                go(.devices)
+                discover()
             }
         } catch { run = nil; failed() }
     }
@@ -93,9 +105,69 @@ final class RelaySession {
 
     private func failed() { error = "Relay couldn’t verify this handoff. Restart to try again with fresh demo keys." }
 
+    /// Bumped on restart so stale async work can't touch a fresh run.
+    private var generation = 0
+
+    private var discovery: Task<Void, Never>?
+    private var checking: Task<Void, Never>?
+
+    /// Starts discovery once; repeated calls share the in-flight request.
+    @discardableResult func discover() -> Task<Void, Never> {
+        if let discovery { return discovery }
+        let run = generation
+        let task = Task { await performDiscovery(); if run == generation { discovery = nil } }
+        discovery = task
+        return task
+    }
+
+    func discoverNow() async { await discover().value }
+
+    private func performDiscovery() async {
+        let run = generation
+        searching = true
+        defer { if run == generation { searching = false } }
+        do {
+            let found = try await backend.nearbyDevices()
+            guard run == generation else { return }
+            guard !found.isEmpty else { throw RelayBackendError.noDevices }
+            devices = found
+            go(.devices)
+        } catch {
+            guard run == generation else { return }
+            self.error = error.localizedDescription
+        }
+    }
+
     func select(_ key: String) {
-        device = key == "muse" ? "Harsh’s Muse" : key == "x" ? "X’s Mac" : "Rich’s Mac"
+        guard let match = devices.first(where: { $0.id == key }) else { return }
+        selected = match
         go(.nearby)
+    }
+
+    /// Runs the task's checks once; repeated taps share the in-flight run.
+    @discardableResult func runChecks() -> Task<Void, Never> {
+        if let checking { return checking }
+        let run = generation
+        let task = Task { await performChecks(); if run == generation { checking = nil } }
+        checking = task
+        return task
+    }
+
+    func runChecksNow() async { await runChecks().value }
+
+    private func performChecks() async {
+        let run = generation
+        working = true
+        defer { if run == generation { working = false } }
+        do {
+            let result = try await backend.runChecks(for: task, on: selected, banner: banner)
+            guard run == generation else { return }
+            report = result
+            go(.results)
+        } catch {
+            guard run == generation else { return }
+            self.error = error.localizedDescription
+        }
     }
 
     func expireIfNeeded() {
@@ -114,10 +186,10 @@ final class RelaySession {
             case .find: break
             case .devices: try record("Found nearby devices", "Relay")
             case .nearby: try record("Selected device", "Harsh", device)
-            case .intro: try record("Shared Nova’s card", "Rich", "No project access")
+            case .intro: try record("Shared agent card", agent.owner, "No project access")
             case .identity: identityBack = page
             case .drop:
-                if page != .packet { try record("Selected Nova") }
+                if page != .packet { try record("Selected \(agent.name)") }
             case .packet:
                 try record("Prepared handoff", "Harsh", SignedRun.digest(try payload()))
             case .receive:
@@ -132,20 +204,14 @@ final class RelaySession {
                           run.receipts.last?.entry.detail == packet.digest else { throw SignedRun.Failure.signature }
                     try packet.accept(expected: payload())
                     envelope = nil
-                    try record("Accepted T-17", "Rich", "One local copy · no production")
+                    try record("Accepted T-17", agent.owner, "One local copy · no production")
                 } else if page == .offline { try record("Reconnected", "Relay") }
-            case .call: try record("Requested a decision", "Nova")
-            case .talk: try record("Answered Nova")
+            case .call: try record("Requested a decision", agent.name)
+            case .talk: try record("Answered \(agent.name)")
             case .results:
-                if docs {
-                    guard ExampleTask.capture(ExampleTask.original) == nil,
-                          ExampleTask.capture(ExampleTask.required) == "Hello" else { throw SignedRun.Failure.wrongTask }
-                    try record("Checked example", "Nova", "message → text · Hello")
-                } else {
-                    guard ExampleTask.canJoin(3), !ExampleTask.canJoin(4) else { throw SignedRun.Failure.wrongTask }
-                    try record("Chose placement", "Harsh", banner ? "Banner" : "Below the roster")
-                    try record("Checked the patch", "Nova", "4th accepted · 5th blocked")
-                }
+                guard let report, report.passed else { throw SignedRun.Failure.wrongTask }
+                if !docs { try record("Chose placement", "Harsh", banner ? "Banner" : "Below the roster") }
+                try record(docs ? "Checked example" : "Checked the patch", agent.name, report.summary)
                 deadline = nil
             case .preview:
                 try record("Opened preview", "Harsh", name)
@@ -162,7 +228,7 @@ final class RelaySession {
                 valid = run.accepts(copy)
             case .revoke: break
             case .stopped, .declined:
-                try record(next == .stopped ? "Revoked access" : "Declined T-17", next == .stopped ? "Harsh" : "Rich")
+                try record(next == .stopped ? "Revoked access" : "Declined T-17", next == .stopped ? "Harsh" : agent.owner)
                 envelope = nil
                 deadline = nil
             case .offline: try record("Lost device signal", "Relay")
@@ -187,18 +253,20 @@ final class RelaySession {
     }
 
     /// The scene picker always creates a new, independent demo run.
-    func jump(_ destination: RelayPage) {
+    func jump(_ destination: RelayPage) { Task { await jumpNow(destination) } }
+
+    func jumpNow(_ destination: RelayPage) async {
         restart()
         if destination == .find { return }
-        go(.devices)
-        if destination == .devices { return }
+        await discoverNow()
+        if destination == .devices || error != nil { return }
         select("rich")
         if destination == .nearby { return }
         go(.intro)
         if destination == .intro { return }
         if destination == .identity { go(.identity); return }
         for next in [RelayPage.drop, .packet, .receive, .track, .call, .talk, .results, .preview, .approved, .audit, .tamper] {
-            go(next)
+            if next == .results { await runChecksNow() } else { go(next) }
             if next == destination || error != nil { return }
             if next == .receive && destination == .declined { go(.declined); return }
             if next == .track && [.revoke, .stopped, .offline].contains(destination) {

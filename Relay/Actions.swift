@@ -3,32 +3,37 @@ import SwiftUI
 extension HandoffView {
     @ViewBuilder var actions: some View {
         let go = session.go
+        let agent = session.agent.name
         switch session.page {
         case .nearby:
-            pair("View ID", "Meet Nova", { go(.identity) }, { go(.intro) })
+            pair("View ID", "Meet \(agent)", { go(.identity) }, { go(.intro) })
         case .intro:
-            pair("View ID", "Add Nova", { go(.identity) }, { go(.drop) })
+            pair("View ID", "Add \(agent)", { go(.identity) }, { go(.drop) })
         case .identity:
             let known = session.identityBack == .drop
-            pair("Back", known ? "Review task" : "Add Nova", session.leaveID, { go(known ? .packet : .drop) })
+            pair("Back", known ? "Review task" : "Add \(agent)", session.leaveID, { go(known ? .packet : .drop) })
         case .drop:
             pair("View ID", "Review task", { go(.identity) }, { go(.packet) })
         case .packet:
-            pair("Back", "Send to Nova", { go(.drop) }, { go(.receive) })
+            pair("Back", "Send to \(agent)", { go(.drop) }, { go(.receive) })
         case .receive:
             pair("Decline", "Accept & run", { go(.declined) }, { go(.track) }, danger: .left)
         case .track:
-            pair("Revoke", session.docs ? "View result" : "Take a call", { go(.revoke) }, { go(session.docs ? .results : .call) }, danger: .left)
+            pair("Revoke", session.working ? "Running checks…" : session.docs ? "View result" : "Take a call",
+                 { go(.revoke) }, { if session.docs { session.runChecks() } else { go(.call) } }, danger: .left)
+                .disabled(session.working)
         case .call:
             HStack {
                 Spacer()
-                callButton("Use default", "phone.down.fill", .red, { go(.results) })
+                callButton(session.working ? "Checking…" : "Use default", "phone.down.fill", .red, { session.runChecks() })
                 Spacer()
                 callButton("Answer", "phone.fill", .green, { go(.talk) })
                 Spacer()
             }
         case .talk:
-            pair("Use default", "Send choice", { session.banner = false; go(.results) }, { go(.results) })
+            pair("Use default", session.working ? "Running checks…" : "Send choice",
+                 { session.banner = false; session.runChecks() }, { session.runChecks() })
+                .disabled(session.working)
         case .results:
             pair("Activity", session.docs ? "Run fix in Docs" : "Try preview", { go(.audit) }, { go(.preview) })
         case .preview:
