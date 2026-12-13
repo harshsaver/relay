@@ -56,7 +56,7 @@ private struct RelayRoot: View {
                 if doc == .fixed { session.leavePreview(); session.document = .example }
             }, close: {
                 if doc == .fixed { session.leavePreview() } else { session.document = nil }
-            }, approve: { session.go(.approved) })
+            }, approve: { session.go(.approved) }, live: session.isLive ? session.liveSnapshot?.result : nil)
             .preferredColorScheme(appearance)
         }
         .alert("Handoff paused", isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
@@ -69,7 +69,21 @@ private struct RelayRoot: View {
                 session.expireIfNeeded()
             } catch { return }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { session.expireIfNeeded() } }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            session.expireIfNeeded()
+            Task { await session.refreshLive() }
+        }
+        // After a relaunch, pick the live handoff up again by its ID.
+        .task { await session.resumeLive() }
+        // Polling is enough: the server's snapshot drives each step until the handoff finishes.
+        .task(id: session.livePollKey) {
+            guard session.livePollKey != nil else { return }
+            while !Task.isCancelled {
+                await session.refreshLive()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     private var header: some View {
@@ -135,8 +149,12 @@ private struct ScenePicker: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Offline demo · Nearby devices, calls and sandbox runs are simulated. Choosing a screen starts a new handoff.")
+                    Text("Offline demo · Nearby devices, calls and sandbox runs are simulated. Choosing a screen starts a new offline handoff.")
                         .font(.subheadline).foregroundStyle(Palette.soft)
+                    LiveControls(session: session) {
+                        session.menu = false
+                        Task { await session.resumeLive() }
+                    }
                     HStack(spacing: 10) {
                         Button(action: openDocs) {
                             Label("Docs That Run", systemImage: "doc.text")
@@ -171,5 +189,45 @@ private struct ScenePicker: View {
             .navigationTitle("Relay")
             .toolbar { Button("Done") { session.menu = false } }
         }.buttonStyle(PressStyle())
+    }
+}
+
+/// Live mode: Docs → Run → Hand Off sends T-17 to a Relay server. The offline demo stays one switch away.
+private struct LiveControls: View {
+    let session: RelaySession
+    let resume: () -> Void
+    @State private var settings = LiveSettings.load()
+    @State private var token = LiveSecrets.token
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $settings.enabled) {
+                Label("Live handoff", systemImage: "antenna.radiowaves.left.and.right").font(.subheadline.weight(.semibold))
+            }
+            if settings.enabled {
+                TextField("https://relay.example.com", text: $settings.server)
+                    .keyboardType(.URL).textContentType(.URL)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Session token", text: $token)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("Recipient", text: $settings.recipient)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text(settings.url == nil
+                     ? "Use an https:// address, or http://localhost in the Simulator."
+                     : "Docs → Run → Hand Off signs T-17 on this phone and sends it to this server. \(settings.recipient) accepts from their own session.")
+                    .font(.footnote).foregroundStyle(Palette.soft)
+                if let id = session.liveHandoffID {
+                    Button(action: resume) {
+                        Label("Resume " + id, systemImage: "arrow.clockwise").lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.blue)
+                }
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .padding(14)
+        .background(Palette.faint, in: RoundedRectangle(cornerRadius: 15))
+        .onChange(of: settings) { _, value in session.saveLive(value) }
+        .onChange(of: token) { _, value in LiveSecrets.token = value.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 }
