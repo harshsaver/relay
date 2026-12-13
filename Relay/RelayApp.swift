@@ -183,6 +183,22 @@ private struct ScenePicker: View {
                         }.accessibilityLabel("Restart")
                     }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.blue)
+                    NavigationLink {
+                        EnterpriseView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "building.2.fill").foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(Palette.blue, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            Text("Enterprise").font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.soft)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 52)
+                        .background(Palette.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .accessibilityLabel("Enterprise")
                     VStack(alignment: .leading, spacing: 8) {
                         Text("This phone belongs to").font(.footnote.weight(.semibold)).foregroundStyle(Palette.soft)
                         Picker("This phone belongs to", selection: $owner) {
