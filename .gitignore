@@ -27,3 +27,7 @@ build/
 node_modules/
 .next/
 *.log
+
+# Relay backend: local data, local boards
+.board/
+backend/.relay/
