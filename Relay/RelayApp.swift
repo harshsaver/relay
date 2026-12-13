@@ -11,6 +11,8 @@ private struct RelayRoot: View {
     @State private var session = RelaySession()
     @State private var appearance: ColorScheme?
     @State private var showDocsAfterMenu = false
+    @State private var tap = TapLink()
+    @AppStorage("relay.owner") private var owner = "Harsh"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -24,11 +26,33 @@ private struct RelayRoot: View {
             } else {
                 Backdrop()
                 HandoffView(session: session)
+                    .environment(\.agentLogo, session.agent.logo)
+                    .environment(\.tapPeer, tap.peerName)
                     .id(session.page)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
-                    .padding(.top, 60)
+                    .padding(.top, tap.peerName == nil ? 60 : 140)
             }
             header
+            TapPill(link: tap).padding(.top, 60)
+        }
+        .overlay {
+            if let event = tap.event {
+                TapHandoffEffect(event: event, done: { tap.dismiss() }, review: {
+                    tap.dismiss()
+                    session.jump(.receive)
+                })
+                .transition(.opacity)
+                .zIndex(10)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: tap.event)
+        .animation(.smooth(duration: 0.3), value: tap.peerName)
+        .onAppear { tap.owner = owner; tap.start(); syncTap() }
+        .onChange(of: owner) { _, value in tap.owner = value }
+        .onChange(of: session.page) { _, _ in syncTap() }
+        .onChange(of: session.document) { _, _ in syncTap() }
+        .onChange(of: tap.event) { _, event in
+            if event != nil { session.document = nil; session.menu = false }
         }
         .foregroundStyle(Palette.ink)
         .tint(Palette.blue)
@@ -45,7 +69,7 @@ private struct RelayRoot: View {
         .sheet(isPresented: $session.menu, onDismiss: {
             if showDocsAfterMenu { showDocsAfterMenu = false; session.document = .example }
         }) {
-            ScenePicker(session: session, appearance: $appearance) {
+            ScenePicker(session: session, appearance: $appearance, owner: $owner) {
                 showDocsAfterMenu = true
                 session.menu = false
             }
@@ -70,7 +94,13 @@ private struct RelayRoot: View {
                 session.expireIfNeeded()
             } catch { return }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { session.expireIfNeeded() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { session.expireIfNeeded(); tap.resume() } }
+    }
+
+    /// The phone "holds" a task while the user is on a sending screen or the Docs page.
+    private func syncTap() {
+        tap.holding = [.nearby, .intro, .identity, .drop, .packet].contains(session.page) || session.document == .example
+        tap.title = session.name
     }
 
     private var header: some View {
@@ -98,7 +128,7 @@ private struct RelayRoot: View {
             } else if session.page == .nearby {
                 Button { session.go(.devices) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: session.selected.kind == .tablet ? "square" : "laptopcomputer")
+                        Image(systemName: session.selected.kind == .tablet ? "square" : session.selected.kind == .phone ? "iphone" : "laptopcomputer")
                         Text(session.device).lineLimit(1).minimumScaleFactor(0.7)
                         Image(systemName: "chevron.down").font(.caption2.bold())
                     }
@@ -129,6 +159,7 @@ extension View {
 private struct ScenePicker: View {
     let session: RelaySession
     @Binding var appearance: ColorScheme?
+    @Binding var owner: String
     let openDocs: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -152,6 +183,13 @@ private struct ScenePicker: View {
                         }.accessibilityLabel("Restart")
                     }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.blue)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("This phone belongs to").font(.footnote.weight(.semibold)).foregroundStyle(Palette.soft)
+                        Picker("This phone belongs to", selection: $owner) {
+                            ForEach(["Harsh", "Rich", "Jeff"], id: \.self) { Text($0) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 9) {
                         ForEach(Array(RelayPage.allCases.enumerated()), id: \.offset) { index, page in
                             Button { session.jump(page) } label: {

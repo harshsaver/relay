@@ -25,7 +25,7 @@ struct AgentProfile: Hashable, Sendable {
 
 /// A device nearby that is sharing an agent.
 struct NearbyDevice: Identifiable, Hashable, Sendable {
-    enum Kind: Hashable, Sendable { case laptop, tablet }
+    enum Kind: Hashable, Sendable { case laptop, tablet, phone }
     let id: String
     let name: String
     let kind: Kind
@@ -90,13 +90,15 @@ protocol RelayBackend: Sendable {
 struct DemoBackend: RelayBackend {
     var latency: Duration = .milliseconds(700)
 
-    static let rich = NearbyDevice(id: "rich", name: "Rich’s Mac", kind: .laptop,
-                                   agent: AgentProfile(id: "agent-rich", owner: "Rich", ownerFullName: "Rich Lira", runtime: "Factory Droid"))
-    static let muse = NearbyDevice(id: "muse", name: "Harsh’s Muse", kind: .tablet,
-                                   agent: AgentProfile(id: "agent-harsh", owner: "Harsh", ownerFullName: "Harsh", runtime: "Coding agent"))
-    static let x = NearbyDevice(id: "x", name: "X’s Mac", kind: .laptop,
-                                agent: AgentProfile(id: "agent-x", owner: "X", ownerFullName: "X", runtime: "Coding agent"))
-    static let devices = [muse, rich, x]
+    static let richAgent = AgentProfile(id: "agent-rich", owner: "Rich", ownerFullName: "Rich Lira", runtime: "Factory Droid")
+    static let harshAgent = AgentProfile(id: "agent-harsh", owner: "Harsh", ownerFullName: "Harsh", runtime: "Coding agent")
+    static let jeffAgent = AgentProfile(id: "agent-jeff", owner: "Jeff", ownerFullName: "Jeff", runtime: "Coding agent")
+
+    static let richMuse = NearbyDevice(id: "rich-muse", name: "Rich’s Muse", kind: .tablet, agent: richAgent)
+    static let harshMacBook = NearbyDevice(id: "harsh-macbook", name: "Harsh’s MacBook", kind: .laptop, agent: harshAgent)
+    static let jeffIPhone = NearbyDevice(id: "jeff-iphone", name: "Jeff’s iPhone", kind: .phone, agent: jeffAgent)
+    static let richIPhone = NearbyDevice(id: "rich-iphone", name: "Rich’s iPhone", kind: .phone, agent: richAgent)
+    static let devices = [richMuse, harshMacBook, jeffIPhone, richIPhone]
 
     func nearbyDevices() async throws -> [NearbyDevice] {
         try await Task.sleep(for: latency)

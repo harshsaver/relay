@@ -35,8 +35,8 @@ for page in RelayPage.allCases {
 }
 session.restart(withDocs: true)
 await session.discoverNow()
-precondition(session.page == .devices && session.devices.count == 3)
-session.select("rich")
+precondition(session.page == .devices && session.devices.count == 4)
+session.select("rich-muse")
 precondition(session.agent.name == "Rich’s agent")
 for page in [RelayPage.intro, .drop, .packet, .receive, .track] { session.go(page) }
 await session.runChecksNow()

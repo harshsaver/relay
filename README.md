@@ -8,17 +8,25 @@ This repo contains the native SwiftUI iPhone app for Sleigh the Backlog. [Issue 
 
 1. Open `Relay.xcodeproj` in Xcode 26. Select the Relay scheme, your development team and an iPhone running iOS 17 or later. Run the app. It uses system frameworks only.
 2. Tap **Docs → Run**. Line 3 passes `message` to the sample Messenger SDK, which expects `text`.
-3. Tap **Hand Off → Rich’s Mac → Meet Rich’s agent → Add Rich’s agent**. Drag the task onto the orb or tap **Review task**.
+3. Tap **Hand Off → Rich’s Muse → Ask for help**. Drag the task onto the orb or tap **Review task**.
 4. Tap **Send to Rich’s agent → Accept & run → View result → Run fix in Docs**. The local check runs again with `text`. Approve the preview.
 5. Open **Activity → Alter a copy → Verify original**. The modified copy fails signature verification. You can export the original log.
 
 Starting with **Find Nearby** instead opens the team sign-up example. The ellipsis menu can jump to a scene, including decline, revoke and connection loss. Each jump starts a new demo run.
 
+## Try the two-phone tap
+
+1. Open Relay on both iPhones and allow local network access. In the ellipsis menu, set **This phone belongs to** to a different person on each phone.
+2. Leave the receiver on Find My. On the sender, select a device and tap **Ask for help**. Wait for each phone to show the nearby banner.
+3. Gently touch the tops of the phones together, or long-press the nearby banner to trigger the same effect. The receiver can choose **Review task** or **Not now**.
+
+[TapHandoff.swift](Relay/TapHandoff.swift) pairs nearby demo devices automatically. They exchange display names, the sample task title, which phone holds the task, and timing signals. Use sample data only. **Review task** opens a local example. The signed checkpoint, source files and worker results stay on the originating phone. Live transfer and execution are tracked in [issue #1](https://github.com/harshsaver/relay/issues/1).
+
 ## What runs today
 
 | Component | Behavior |
 | --- | --- |
-| [Discovery](Relay/Discovery.swift) | The map, pins and agent orb are drawn in SwiftUI. Nearby devices are examples. |
+| [Discovery](Relay/Discovery.swift) | The four map pins are sample devices. The nearby banner reflects a real Multipeer Connectivity session. |
 | [Docs](Relay/DocsView.swift) | A local fixture checks the field and expected payload. It sends no message. |
 | [Backend interface](Relay/Backend.swift) | `RelayBackend` separates discovery, task contents and checks from the views. `DemoBackend` currently provides all three. |
 | [Session](Relay/RelaySession.swift) | The phone plays both roles. Acceptance, expiry, revocation, test results and review are local state transitions. |

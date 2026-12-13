@@ -23,8 +23,8 @@ final class RelayUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 failing check"].waitForExistence(timeout: 4))
         record("Failing example")
         tap("Hand Off")
-        tap("Rich’s Mac")
-        for title in ["Meet Rich’s agent", "Add Rich’s agent", "Review task", "Send to Rich’s agent", "Accept & run", "View result", "Run fix in Docs"] {
+        tap("Rich’s Muse")
+        for title in ["Ask for help", "Review task", "Send to Rich’s agent", "Accept & run", "View result", "Run fix in Docs"] {
             tap(title)
         }
         XCTAssertTrue(app.staticTexts["1 check passing"].waitForExistence(timeout: 5))

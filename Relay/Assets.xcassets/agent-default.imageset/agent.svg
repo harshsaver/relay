@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+<defs>
+<linearGradient id="agent-sea" x1="15%" y1="0%" x2="78%" y2="100%">
+<stop stop-color="#478aff"/><stop offset=".60" stop-color="#302bca"/><stop offset="1" stop-color="#8eeaff"/>
+</linearGradient>
+<radialGradient id="agent-sky" cx="64%" cy="6%" r="65%">
+<stop stop-color="#c4ffff"/><stop offset=".28" stop-color="#58eaff"/><stop offset="1" stop-color="#58eaff" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="agent-orchid" cx="16%" cy="80%" r="66%">
+<stop stop-color="#ffddff"/><stop offset=".37" stop-color="#a47bff"/><stop offset="1" stop-color="#a47bff" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="agent-crest" x1="17%" y1="0%" x2="93%" y2="90%">
+<stop stop-color="#f5ffff" stop-opacity=".72"/><stop offset=".40" stop-color="#478aff" stop-opacity=".31"/><stop offset="1" stop-color="#3019af" stop-opacity=".78"/>
+</linearGradient>
+<linearGradient id="agent-flow" x1="32%" y1="24%" x2="74%" y2="100%">
+<stop stop-color="#ffddff" stop-opacity=".67"/><stop offset=".46" stop-color="#a47bff" stop-opacity=".48"/><stop offset="1" stop-color="#a47bff" stop-opacity="0"/>
+</linearGradient>
+<linearGradient id="agent-ripple" x1="25%" y1="17%" x2="77%" y2="89%">
+<stop stop-color="#efffff" stop-opacity=".69"/><stop offset=".4" stop-color="#4ce8ff" stop-opacity=".70"/><stop offset="1" stop-color="#478aff" stop-opacity=".16"/>
+</linearGradient>
+<radialGradient id="agent-rim" cx="50%" cy="50%" r="50%">
+<stop offset=".90" stop-color="#c4ffff" stop-opacity="0"/><stop offset=".98" stop-color="#c4ffff" stop-opacity=".35"/><stop offset="1" stop-color="#ffffff" stop-opacity=".87"/>
+</radialGradient>
+</defs>
+<circle cx="300" cy="300" r="287" fill="url(#agent-sea)"/>
+<circle cx="300" cy="300" r="287" fill="url(#agent-sky)"/>
+<circle cx="300" cy="300" r="287" fill="url(#agent-orchid)"/>
+<path d="M13 300 C91 240 199 96 361 89 C510 79 583 181 587 300 A287 287 0 0 1 13 300Z" fill="url(#agent-crest)"/>
+<path d="M88 493.44 C154 359 264 313 403 307 C488 304 553 345 562 417.15 A287 287 0 0 1 88 493.44Z" fill="url(#agent-ripple)"/>
+<path d="M13 300 C144 143 347 310 486 360 Q535 378 577 375.1 A287 287 0 0 1 13 300Z" fill="url(#agent-flow)"/>
+<path d="M14 296 Q160 168 385 312" stroke="#ffffff" stroke-opacity=".2" stroke-width="4" fill="none"/>
+<circle cx="300" cy="300" r="287" fill="url(#agent-rim)"/>
+</svg>

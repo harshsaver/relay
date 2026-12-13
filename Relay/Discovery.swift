@@ -95,7 +95,7 @@ struct DiscoveryView: View {
                     .accessibilityLabel("Back to empty map")
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(devices.count == 1 ? "1 nearby device" : "\(devices.count) nearby devices")
+                        Text(devices.count == 1 ? "1 helper nearby" : "\(devices.count) helpers nearby")
                             .font(.system(size: compact ? 20 : 24, weight: .bold))
                             .tracking(-0.6)
                         if !compact { brief }
@@ -108,7 +108,7 @@ struct DiscoveryView: View {
                 VStack(alignment: .leading, spacing: compact ? 15 : 20) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("Find My")
+                            Text("Get help nearby")
                                 .font(.system(size: compact ? 25 : 29, weight: .bold))
                                 .tracking(-0.8)
                             Spacer(minLength: 0)
@@ -162,8 +162,8 @@ struct DiscoveryView: View {
 
     private var brief: some View {
         Text(found
-             ? (docs ? "Tap a device to hand off T-17." : "Tap a device to see shared agents.")
-             : (docs ? "Look for a nearby device to hand off T-17." : "Look for devices sharing agents nearby."))
+             ? "Tap someone to ask their AI helper."
+             : (docs ? "Find someone nearby whose AI helper can fix T-17." : "Find people near you whose AI helper can fix your task."))
             .font(.system(size: 15))
             .foregroundStyle(DiscoPalette.soft)
             .fixedSize(horizontal: false, vertical: true)
@@ -195,7 +195,7 @@ private struct DiscoPressStyle: ButtonStyle {
 // MARK: - Pins
 
 private struct DiscoPin: Identifiable {
-    enum Kind { case laptop, muse }
+    enum Kind { case laptop, muse, phone }
     let id: String
     let label: String
     let kind: Kind
@@ -219,7 +219,7 @@ private struct DiscoPin: Identifiable {
         devices.enumerated().map { i, device in
             let slot = slots[i % slots.count]
             let wrap = CGFloat(i / slots.count) * 0.06
-            return DiscoPin(id: device.id, label: device.name, kind: device.kind == .tablet ? .muse : .laptop,
+            return DiscoPin(id: device.id, label: device.name, kind: device.kind == .tablet ? .muse : device.kind == .phone ? .phone : .laptop,
                             x: min(0.9, slot.0 + wrap), y: min(0.9, slot.1 + wrap),
                             delay: 0.09 + Double(i) * 0.18, screen: screens[i % screens.count])
         }
@@ -301,6 +301,19 @@ private struct DiscoPinView: View {
                     .offset(y: 3)
             }
             .frame(width: 41, height: 25)
+        case .phone:
+            ZStack {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(discoHex: 0x16181C))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color(discoHex: 0x878D9B), lineWidth: 1))
+                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                    .fill(LinearGradient(stops: pin.screen, startPoint: DiscoCSS.start(145), endPoint: DiscoCSS.end(145)))
+                    .padding(1.8)
+                Capsule().fill(Color(discoHex: 0x16181C)).frame(width: 7, height: 2.4).offset(y: -12.5)
+            }
+            .frame(width: 20, height: 34)
+            .shadow(color: Color(discoHex: 0x13182A).opacity(0.22), radius: 2, y: 2)
         case .muse:
             ZStack {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)

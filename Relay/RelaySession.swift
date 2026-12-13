@@ -36,14 +36,12 @@ final class RelaySession {
     var menu = false
     var error: String?
     private(set) var devices: [NearbyDevice] = []
-    private(set) var selected = DemoBackend.rich
+    private(set) var selected = DemoBackend.richMuse
     private(set) var searching = false
     private(set) var working = false
     private(set) var report: CheckReport?
     var device: String { selected.name }
     var agent: AgentProfile { selected.agent }
-    /// Nearby agents other than the selected one.
-    var otherAgents: [AgentProfile] { devices.filter { $0.id != selected.id }.map(\.agent) }
     private(set) var identityBack = RelayPage.intro
     private var returnPage = RelayPage.approved
     private(set) var run: SignedRun?
@@ -73,7 +71,7 @@ final class RelaySession {
         checking?.cancel(); checking = nil
         page = .find
         devices = []
-        selected = DemoBackend.rich
+        selected = DemoBackend.richMuse
         searching = false
         working = false
         report = nil
@@ -266,7 +264,7 @@ final class RelaySession {
         if destination == .find { return }
         await discoverNow()
         if destination == .devices || error != nil { return }
-        select("rich")
+        select("rich-muse")
         if destination == .nearby { return }
         go(.intro)
         if destination == .intro { return }

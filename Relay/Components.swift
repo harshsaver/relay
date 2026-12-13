@@ -16,7 +16,7 @@ struct Crown: View {
     var body: some View {
         VStack(spacing: 7) {
             if diameter > 0 {
-                NovaOrb(size: diameter).saturation(muted ? 0.04 : 1)
+                AgentAvatar(size: diameter, muted: muted)
                     .padding(.vertical, min(46, diameter * 0.4)).accessibilityHidden(true)
             }
             Text(title).font(.largeTitle.bold()).tracking(-1.15)
@@ -79,7 +79,7 @@ struct Trail: View {
             connector
             station("checkmark.circle.fill", name: owner)
             connector
-            NovaOrb(size: 72).overlay(alignment: .bottom) { marker("Sandbox") }
+            AgentAvatar(size: 64).frame(height: 72).overlay(alignment: .bottom) { marker("Sandbox") }
         }
         .padding(.horizontal, 12).padding(.top, 36).padding(.bottom, 57)
     }

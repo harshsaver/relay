@@ -8,6 +8,7 @@ struct HandoffView: View {
     @State private var translation = CGSize.zero
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tapPeer) private var tapPeer
     private var page: RelayPage { session.page }
     private var docs: Bool { session.docs }
     private var go: (RelayPage) -> Void { session.go }
@@ -44,25 +45,37 @@ struct HandoffView: View {
     @ViewBuilder private func content(compact: Bool) -> some View {
         let hero: CGFloat = compact ? 88 : 128
         switch page {
-        case .nearby:
-            agent(hero, satellites: true)
-            InfoCard("Nearby agents", "\(owner) is sharing an agent", "Exchange contact cards to send task requests. Access stays off until \(owner) accepts.", centered: true)
-        case .intro:
-            agent(hero)
-            InfoCard("Contact request", "\(owner) shared their agent with you", "Adding \(agentName) lets you request help. \(owner) approves each task.")
+        case .nearby, .intro:
+            Spacer(minLength: 0)
+            PersonWithAgent(agent: session.agent, height: compact ? 110 : 150)
+            VStack(spacing: 10) {
+                Text("\(owner) can help").font(.largeTitle.bold()).tracking(-1.1)
+                Text("\(owner)’s AI helper can fix your task.\nNothing is shared until \(owner) says yes.")
+                    .font(.body).foregroundStyle(Palette.soft).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 12)
+            Spacer(minLength: 0)
         case .identity:
-            agent(hero * 0.79)
-            Tray("Agent identity") {
-                detail("key", "Run key", session.run?.keyID ?? "Unavailable")
+            PersonWithAgent(agent: session.agent, height: compact ? 80 : 104)
+            Tray("About \(agentName)") {
+                detail("person.fill", "Belongs to", session.agent.ownerFullName)
                 rule
-                detail("checkmark.shield", "Owner", session.agent.ownerFullName)
+                detail(session.selected.kind == .tablet ? "square" : session.selected.kind == .phone ? "iphone" : "laptopcomputer", "Lives on", session.device)
                 rule
-                detail("lock", "Project access", "None")
+                detail("eye", "Sees your files", "Only after \(owner) says yes")
+                rule
+                detail("lock.fill", "Publishes changes", "Never, you decide")
             }
         case .drop:
             agent(hero)
+            Text("Send your task").font(.title2.bold())
             ticket
-            caption("Drag the task onto \(agentName) or tap to review.")
+            if tapPeer != nil {
+                caption("Touch phones to send it, or drag the card onto \(agentName).")
+            } else {
+                caption("Drag the card onto \(agentName), or just tap it.")
+            }
         case .packet:
             Crown("Send to \(agentName)?", "\(session.task.source) · \(session.task.id)", diameter: hero * 0.72)
             Tray(session.name) {
@@ -156,39 +169,19 @@ struct HandoffView: View {
         }
     }
 
-    private func agent(_ size: CGFloat, satellites: Bool = false) -> some View {
+    /// The agent as a drop target for the task card.
+    private func agent(_ size: CGFloat) -> some View {
         VStack(spacing: 8) {
-            ZStack {
-                NovaOrb(size: size)
-                    .scaleEffect(hovering ? 1.16 : 1)
-                    .overlay { if hovering { Circle().strokeBorder(Palette.blue, style: .init(lineWidth: 2, dash: [5])).padding(-18) } }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("handoff")) } action: { orbFrame = $0 }
-                    .onTapGesture { if satellites { go(.intro) } }
-                    .accessibilityHidden(true)
-                if satellites {
-                    let others = session.otherAgents
-                    HStack {
-                        if let first = others.first { satellite(first.name, -60) }
-                        Spacer()
-                        if others.count > 1 { satellite(others[1].name, 125) }
-                    }.padding(.horizontal, 8).offset(y: 23)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, size * 0.31)
+            AgentAvatar(size: size * 0.85)
+                .scaleEffect(hovering ? 1.16 : 1)
+                .overlay { if hovering { Circle().strokeBorder(Palette.blue, style: .init(lineWidth: 2, dash: [5])).padding(-18) } }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("handoff")) } action: { orbFrame = $0 }
+                .accessibilityHidden(true)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, size * 0.31)
             Text(agentName).font(.largeTitle.bold()).tracking(-1.1)
                 .lineLimit(1).minimumScaleFactor(0.7)
-                .overlay(alignment: .trailing) {
-                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.bell).font(.title3).offset(x: 29)
-                }
-            caption("\(session.agent.ownerFullName) · \(session.agent.runtime)")
-        }
-    }
-
-    private func satellite(_ name: String, _ hue: Double) -> some View {
-        VStack(spacing: 11) {
-            NovaOrb(size: 44, rings: false).hueRotation(.degrees(hue))
-            Text(name).font(.footnote.weight(.medium)).foregroundStyle(Palette.soft).fixedSize()
+            caption("\(owner)’s AI helper")
         }
     }
 

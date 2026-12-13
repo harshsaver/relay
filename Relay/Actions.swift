@@ -6,14 +6,14 @@ extension HandoffView {
         let agent = session.agent.name
         switch session.page {
         case .nearby:
-            pair("View ID", "Meet \(agent)", { go(.identity) }, { go(.intro) })
+            single("Ask for help", detail: "Who is this?", { go(.drop) }, { go(.identity) })
         case .intro:
-            pair("View ID", "Add \(agent)", { go(.identity) }, { go(.drop) })
+            single("Ask for help", detail: "Who is this?", { go(.drop) }, { go(.identity) })
         case .identity:
             let known = session.identityBack == .drop
-            pair("Back", known ? "Review task" : "Add \(agent)", session.leaveID, { go(known ? .packet : .drop) })
+            pair("Back", known ? "Review task" : "Ask for help", session.leaveID, { go(known ? .packet : .drop) })
         case .drop:
-            pair("View ID", "Review task", { go(.identity) }, { go(.packet) })
+            pair("Who is this?", "Review task", { go(.identity) }, { go(.packet) })
         case .packet:
             pair("Back", "Send to \(agent)", { go(.drop) }, { go(.receive) })
         case .receive:
@@ -77,6 +77,24 @@ extension HandoffView {
             }
         }
         .font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+    }
+
+    /// One clear primary action, with an optional quiet text link above it.
+    private func single(_ title: String, detail: String, _ action: @escaping () -> Void,
+                        _ detailAction: @escaping () -> Void) -> some View {
+        VStack(spacing: 6) {
+            Button(action: detailAction) {
+                Text(detail).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.blue)
+                    .frame(minHeight: 44).padding(.horizontal, 16)
+            }
+            Button(action: action) {
+                Text(title).font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(Palette.blueFill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.25)))
+                    .shadow(color: Palette.shade, radius: 8, y: 4)
+            }
+        }
     }
 
     private func callButton(_ label: String, _ symbol: String, _ tint: Color, _ action: @escaping () -> Void) -> some View {
