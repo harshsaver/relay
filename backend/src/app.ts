@@ -60,11 +60,25 @@ function runnerFor(config: Config): Runner {
   )
 }
 
+/**
+ * What `droid` on this machine needs to find its login: a FACTORY_API_KEY, or the `droid` login in
+ * the user's keyring, which it reaches through the session bus. Only `droid` gets these; the
+ * example under review runs with none of them.
+ */
+function droidLogin(): Record<string, string> {
+  const env: Record<string, string> = { HOME: process.env.HOME ?? homedir() }
+  for (const name of ['FACTORY_API_KEY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) {
+    const value = process.env[name]
+    if (value) env[name] = value
+  }
+  return env
+}
+
 function agentFor(config: Config): FixAgent {
   if (config.agent !== 'droid') return new ScriptedAgent(config.agent.slice('scripted:'.length) as Script)
   return config.runner === 'sandbox'
     ? new DroidAgent({ install: true })
-    : new DroidAgent({ env: { HOME: process.env.HOME ?? homedir(), ...(process.env.FACTORY_API_KEY ? { FACTORY_API_KEY: process.env.FACTORY_API_KEY } : {}) } })
+    : new DroidAgent({ env: droidLogin() })
 }
 
 export type App = {

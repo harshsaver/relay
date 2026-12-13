@@ -42,7 +42,13 @@ export class DroidAgent implements FixAgent {
     if (model) args.push('--model', model)
     args.push(prompt(brief))
     const run = await ws.exec('droid', args, { cwd: 'repo', env, timeoutMs, signal })
-    if (run.exitCode !== 0) throw new Error(`droid exited ${run.exitCode}`)
-    return { summary: 'droid exec finished' }
+    // `--output-format json` ends with one result object. Only its status leaves this function: the
+    // agent's own words stay out of Board and out of the logs.
+    let result: { subtype?: string; error_code?: string; num_turns?: number } = {}
+    try { result = JSON.parse(run.stdout.trim().split('\n').at(-1) ?? '{}') } catch {}
+    if (run.exitCode !== 0 || result.subtype !== 'success') {
+      throw new Error(`droid exited ${run.exitCode}${result.error_code ? ` (${result.error_code})` : ''}`)
+    }
+    return { summary: `droid exec · ${result.num_turns ?? '?'} turns` }
   }
 }
