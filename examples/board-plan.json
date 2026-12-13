@@ -1,0 +1,36 @@
+[
+  {
+    "key": "fix",
+    "text": "T-17 · Repair the approved example on a disposable copy. Return a candidate revision and check result.",
+    "labels": {
+      "step": "fix"
+    },
+    "for": "relay-fix"
+  },
+  {
+    "key": "review",
+    "text": "T-17 · Independently check the candidate revision against the protected fixture and allowed diff.",
+    "labels": {
+      "step": "review"
+    },
+    "needs": [
+      {
+        "key": "fix"
+      }
+    ],
+    "for": "relay-review"
+  },
+  {
+    "key": "approve",
+    "text": "T-17 · Record the owner’s decision for the exact reviewed revision. No deployment.",
+    "labels": {
+      "step": "approve"
+    },
+    "needs": [
+      {
+        "key": "review"
+      }
+    ],
+    "for": "relay-approval"
+  }
+]

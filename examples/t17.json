@@ -1,0 +1,34 @@
+{
+  "ticket": "T-17",
+  "sdk": "Messenger 2.4.0 (fixture)",
+  "path": "send.ts",
+  "line": 3,
+  "source": "const client = new Messenger()\n\nawait client.send({ message: \"Hello\" })",
+  "scope": {
+    "write": [
+      "send.ts"
+    ],
+    "allowProduction": false,
+    "maxSeconds": 600
+  },
+  "cases": [
+    {
+      "input": {
+        "message": "Hello"
+      },
+      "expected": "unknown_field"
+    },
+    {
+      "input": {
+        "text": "Hello"
+      },
+      "expected": "pass"
+    },
+    {
+      "input": {
+        "text": "Later"
+      },
+      "expected": "payload_mismatch"
+    }
+  ]
+}

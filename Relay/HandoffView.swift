@@ -1,0 +1,314 @@
+import SwiftUI
+
+struct HandoffView: View {
+    let session: RelaySession
+    @State private var exportURL: URL?
+    @State private var sharing = false
+    @State private var orbFrame = CGRect.zero
+    @State private var translation = CGSize.zero
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var page: RelayPage { session.page }
+    private var docs: Bool { session.docs }
+    private var go: (RelayPage) -> Void { session.go }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: geo.size.height < 525 ? 16 : 25) {
+                        content(compact: geo.size.height < 525)
+                    }
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: geo.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDisabled(page == .drop && geo.size.height > 425)
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+            }
+            actions
+        }
+        .coordinateSpace(name: "handoff")
+        .padding(.horizontal, 20)
+        .padding(.bottom, 14)
+        .sensoryFeedback(.impact(weight: .medium), trigger: hovering)
+        .sheet(isPresented: $sharing) {
+            if let exportURL { ActivitySheet(url: exportURL) }
+        }
+    }
+
+    @ViewBuilder private func content(compact: Bool) -> some View {
+        let hero: CGFloat = compact ? 88 : 128
+        switch page {
+        case .nearby:
+            agent(hero, satellites: true)
+            InfoCard("Nearby agents", "Rich is sharing Nova", "Exchange contact cards to send task requests. Access stays off until Rich accepts.", centered: true)
+        case .intro:
+            agent(hero)
+            InfoCard("Contact request", "Rich shared Nova with you", "Adding Nova lets you request help. Rich approves each task.")
+        case .identity:
+            agent(hero * 0.79)
+            Tray("Agent identity") {
+                detail("key", "Run key", session.run?.keyID ?? "Unavailable")
+                rule
+                detail("checkmark.shield", "Owner", "Rich Lira")
+                rule
+                detail("lock", "Project access", "None")
+            }
+        case .drop:
+            agent(hero)
+            ticket
+            caption("Drag the task onto Nova or tap to review.")
+        case .packet:
+            Crown("Send to Nova?", docs ? "Docs That Run · T-17" : "Vercel Board · T-17", diameter: hero * 0.72)
+            Tray(session.name) {
+                ForEach(session.items.indices, id: \.self) { i in
+                    if i > 0 { rule }
+                    detail(i == 2 ? "doc.text" : "chevron.left.forwardslash.chevron.right",
+                           session.items[i].0, session.items[i].1)
+                }
+            }
+            VStack(spacing: 10) {
+                caption("One sandbox · 10 minutes · No secrets")
+                Label("Signed with " + (session.run?.algorithm ?? "demo key"), systemImage: "checkmark.shield")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Palette.green)
+            }
+        case .receive:
+            Crown("Accept task?", "Harsh → Nova · T-17", diameter: hero * 0.84)
+            Tray("From Harsh") {
+                Text(session.name).font(.title3.bold())
+                Text(docs ? "Nova can edit a copy of send.ts and rerun the check. Only Rich can publish." : "Nova can edit a copy, run tests and return a preview. Only Harsh can ship.")
+                    .font(.subheadline).foregroundStyle(Palette.soft).fixedSize(horizontal: false, vertical: true)
+                rule
+                HStack {
+                    Label("Time left", systemImage: "timer")
+                    Spacer()
+                    if let deadline = session.deadline { Text(deadline, style: .timer).monospacedDigit().multilineTextAlignment(.trailing) }
+                }.font(.subheadline.weight(.medium))
+            }
+            Label(TaskEnvelope.postQuantum ? "Post-quantum encrypted" : "Encrypted on this device", systemImage: "lock.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.green)
+        case .track:
+            Trail()
+            Tray("Find My Agent · T-17") {
+                Text(docs ? "Nova is checking line 3" : "Nova is testing the fix").font(.title3.bold())
+                Text("Vercel Sandbox · sbx-17 · Simulation").font(.subheadline).foregroundStyle(Palette.soft)
+                rule
+                detail("checkmark.circle", "Rich accepted", "Access on", color: Palette.green)
+                detail("lock", "Production access", "Off")
+            }
+            activity
+        case .call:
+            Crown("Nova", "Incoming call · Rich’s agent", diameter: hero)
+            InfoCard("FaceTime for agents", "One quick decision", "Where should people see the team limit?", centered: true)
+        case .talk:
+            Crown("Nova", "Connected · Audio simulation", diameter: hero * 0.6)
+            Waveform()
+            Tray("Where should the limit appear?") {
+                Text("“This team already has four members.”").font(.headline)
+                rule
+                placement(false, "Below the roster", "person.2")
+                placement(true, "In a banner", "text.bubble")
+            }
+        case .results:
+            Crown(docs ? "Fix ready" : "Checks passed", docs ? "Docs That Run · T-17" : "Nova · Access ended", diameter: hero * 0.82)
+            if docs {
+                Tray("send.ts · Line 3") {
+                    Text("Use the SDK’s text field").font(.headline)
+                    detail("minus", "message", "Unknown field", color: Palette.red)
+                    rule
+                    detail("checkmark", "text", "Recognized", color: Palette.green)
+                }
+            } else {
+                Tray("Preview ready · T-17") {
+                    detail("checkmark.circle", "4 people", "Accepted", color: Palette.green)
+                    rule
+                    detail("checkmark.circle", "5th person", "Blocked", color: Palette.green)
+                    rule
+                    detail("text.bubble", "Message", session.banner ? "Banner" : "Below roster")
+                }
+            }
+            caption("The preview is ready for Harsh.")
+        case .preview:
+            if docs {
+                Crown("Preview ready", "send.ts · Line 3", diameter: hero * 0.83)
+            } else {
+                Crown("Team sign-up", "Preview · T-17", diameter: 0)
+                teamPreview
+                caption("Try adding a fifth person. Only the owner can approve the preview.")
+            }
+        case .approved:
+            Crown("Approved", "By Harsh · T-17", diameter: hero)
+            InfoCard("T-17 · Local demo", "Preview approved", docs ? "You approved the example. Rich still controls publication." : "The checks and approval are recorded. Production is unchanged.", centered: true)
+        case .audit, .tamper:
+            auditContent(hero: hero)
+        case .revoke:
+            Crown("Stop Nova?", "Vercel Sandbox · sbx-17", diameter: hero * 0.88)
+            InfoCard("Revoke access", "Stop this run", "End Nova’s permission to work on T-17. Keep your original files and test.")
+        case .offline:
+            Crown("Signal lost", "Last seen in Vercel Sandbox", diameter: hero, muted: true)
+            InfoCard("Find My Agent", "Status unknown", "Reconnect to confirm the state of this run before issuing another grant.")
+        case .stopped, .declined:
+            Crown(page == .declined ? "Task declined" : session.expired ? "Access expired" : "Access revoked",
+                  "T-17 · No active grant", diameter: hero, muted: true)
+            InfoCard("Work saved", page == .declined ? "Rich declined" : "Run stopped", "Your original files and failing test are still available on Harsh’s device.")
+        case .find, .devices: EmptyView()
+        }
+    }
+
+    private func agent(_ size: CGFloat, satellites: Bool = false) -> some View {
+        VStack(spacing: 8) {
+            ZStack {
+                NovaOrb(size: size)
+                    .scaleEffect(hovering ? 1.16 : 1)
+                    .overlay { if hovering { Circle().strokeBorder(Palette.blue, style: .init(lineWidth: 2, dash: [5])).padding(-18) } }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("handoff")) } action: { orbFrame = $0 }
+                    .onTapGesture { if satellites { go(.intro) } }
+                    .accessibilityHidden(true)
+                if satellites {
+                    HStack {
+                        satellite("Atlas", -60)
+                        Spacer()
+                        satellite("Mira", 125)
+                    }.padding(.horizontal, 16).offset(y: 23)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, size * 0.31)
+            Text("Nova").font(.largeTitle.bold()).tracking(-1.1)
+                .overlay(alignment: .trailing) {
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.bell).font(.title3).offset(x: 29)
+                }
+            caption("Rich Lira’s agent · Factory Droid")
+        }
+    }
+
+    private func satellite(_ name: String, _ hue: Double) -> some View {
+        VStack(spacing: 11) {
+            NovaOrb(size: 44, rings: false).hueRotation(.degrees(hue))
+            Text(name).font(.footnote.weight(.medium)).foregroundStyle(Palette.soft)
+        }
+    }
+
+    private var ticket: some View {
+        HStack(spacing: 14) {
+            Image(systemName: docs ? "doc.text" : "list.clipboard")
+                .font(.title2).foregroundStyle(Palette.blue).frame(width: 48, height: 48)
+                .background(Palette.faint, in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.name).font(.headline)
+                Text(docs ? "send.ts · Line 3 · 1 failing check" : "Board T-17 · 1 failing test").font(.footnote).foregroundStyle(Palette.soft)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "circle.grid.2x2.fill").foregroundStyle(Palette.soft).font(.caption2)
+        }
+        .padding(18).glassCard(tint: hovering ? Palette.bell : nil)
+        .scaleEffect(hovering ? 0.81 : translation == .zero ? 1 : 0.95)
+        .offset(translation).zIndex(2)
+        .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("handoff"))
+            .onChanged { value in
+                translation = value.translation
+                let inside = orbFrame.insetBy(dx: -38, dy: -38).contains(value.location)
+                if hovering != inside { withAnimation(.snappy) { hovering = inside } }
+            }.onEnded { value in
+                let accept = orbFrame.insetBy(dx: -38, dy: -38).contains(value.location)
+                withAnimation(.spring(duration: 0.32)) { translation = .zero; hovering = false }
+                if accept { go(.packet) }
+            })
+        .onTapGesture { go(.packet) }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        .accessibilityAction { go(.packet) }
+    }
+
+    private var activity: some View {
+        Button { go(.audit) } label: {
+            Label("Signed activity", systemImage: "checkmark.shield")
+                .font(.subheadline.weight(.semibold)).frame(minHeight: 44).foregroundStyle(Palette.blue)
+        }
+    }
+
+    @ViewBuilder private func auditContent(hero: CGFloat) -> some View {
+        if let run = session.run {
+            let ok = session.valid
+            Crown(ok ? "Signatures valid" : "Change detected", run.algorithm + " · Local demo key", diameter: hero * 0.59, muted: !ok)
+            Tray(ok ? "\(run.receipts.count) signed events" : "Altered copy · Rejected") {
+                ForEach(Array(run.receipts.suffix(3)), id: \.entry.index) { item in
+                    let altered = page == .tamper && item.entry.index == run.receipts.count - 1
+                    detail(altered ? "xmark.shield" : "checkmark.shield", altered ? "Ship to production" : item.entry.action,
+                           item.entry.actor, color: altered ? Palette.red : Palette.green)
+                    rule
+                }
+                Text("Root · " + run.root.prefix(16) + "…").font(.caption.monospaced()).foregroundStyle(Palette.soft)
+            }
+            Button {
+                do { exportURL = try run.export(); sharing = true }
+                catch { session.error = "The original log couldn’t be exported." }
+            } label: {
+                Label("Export original log", systemImage: "square.and.arrow.up")
+                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44).foregroundStyle(Palette.blue)
+            }
+        }
+    }
+
+    private var teamPreview: some View {
+        Tray("Preview · Team sign-up") {
+            if session.banner && session.blocked { warning }
+            HStack(spacing: 10) {
+                Spacer()
+                ForEach(0..<4, id: \.self) { index in
+                    Text(index < session.members ? ["H", "R", "J", "A"][index] : "")
+                        .font(.headline).frame(width: 49, height: 49)
+                        .background(index < session.members ? Palette.bell.opacity(0.18) : Palette.faint, in: Circle())
+                }
+                Spacer()
+            }.padding(.top, 12)
+            Text("\(session.members) of 4 members").font(.subheadline).frame(maxWidth: .infinity)
+            if !session.banner && session.blocked { warning }
+            HStack {
+                Button { session.adjust(-1) } label: { Label("Remove", systemImage: "minus").frame(maxWidth: .infinity, minHeight: 44).bubble() }
+                    .disabled(session.members == 0).opacity(session.members == 0 ? 0.5 : 1)
+                Button { session.adjust(1) } label: { Label("Add", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44).bubble() }
+            }.font(.subheadline.weight(.semibold)).foregroundStyle(Palette.blue)
+        }.sensoryFeedback(.warning, trigger: session.blocked) { _, value in value }
+    }
+
+    private var warning: some View {
+        Text("This team already has four members.").font(.footnote.weight(.medium)).foregroundStyle(Palette.red)
+            .frame(maxWidth: .infinity).padding(8).background(Palette.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func placement(_ banner: Bool, _ text: String, _ icon: String) -> some View {
+        Button { session.banner = banner } label: {
+            HStack {
+                Label(text, systemImage: icon)
+                Spacer()
+                if banner == session.banner { Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.bell) }
+            }
+            .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 12)
+            .background(banner == session.banner ? Palette.bell.opacity(0.12) : Palette.faint, in: RoundedRectangle(cornerRadius: 14))
+        }.accessibilityAddTraits(banner == session.banner ? .isSelected : [])
+    }
+
+    private var rule: some View { Divider().overlay(Palette.rule) }
+    private func detail(_ symbol: String, _ label: String, _ value: String, color: Color = Palette.soft) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol).foregroundStyle(Palette.soft).frame(width: 18)
+            Text(label)
+            Spacer(minLength: 4)
+            Text(value).foregroundStyle(color).multilineTextAlignment(.trailing)
+        }.font(.subheadline.weight(.medium)).frame(minHeight: 30)
+    }
+    private func caption(_ label: String) -> some View {
+        Text(label).font(.subheadline).foregroundStyle(Palette.soft).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}

@@ -1,0 +1,29 @@
+# Local IDE and workspace state
+.DS_Store
+.october/
+.codex/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.build/
+build/
+*.xcarchive
+*.xcresult
+*.ipa
+*.app/
+*.dSYM/
+
+# Signing, local credentials and future server build output
+*.mobileprovision
+*.provisionprofile
+*.p8
+*.p12
+*.pem
+*.cer
+*.key
+.env*
+!.env.example
+.vercel/
+node_modules/
+.next/
+*.log
