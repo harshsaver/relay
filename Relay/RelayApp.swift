@@ -12,6 +12,9 @@ private struct RelayRoot: View {
     @State private var appearance: ColorScheme?
     @State private var showDocsAfterMenu = false
     @State private var tap = TapLink()
+    /// True while the app fast-forwards the demo to match the other phone (hides the in-between screens).
+    @State private var transitioning = false
+    @State private var handoffDocs = false
     @AppStorage("relay.owner") private var owner = "Harsh"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -27,29 +30,68 @@ private struct RelayRoot: View {
                 Backdrop()
                 HandoffView(session: session)
                     .environment(\.agentLogo, session.agent.logo)
-                    .environment(\.tapPeer, tap.peerName)
+                    .environment(\.tapPeer, bannerVisible ? tap.peerName : nil)
                     .id(session.page)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
-                    .padding(.top, tap.peerName == nil ? 60 : 140)
+                    .padding(.top, bannerVisible ? 140 : 60)
             }
             header
-            TapPill(link: tap).padding(.top, 60)
+            TapPill(link: tap, visible: bannerVisible).padding(.top, 60)
+        }
+        .overlay {
+            if transitioning {
+                ZStack { Backdrop(); ProgressView().controlSize(.large) }
+                    .transition(.opacity)
+            }
         }
         .overlay {
             if let event = tap.event {
-                TapHandoffEffect(event: event, done: { tap.dismiss() }, review: {
+                TapHandoffEffect(event: event, done: {
+                    // Sender: wait on a calm screen until the other phone accepts.
+                    handoffDocs = event.docs
+                    session.awaiting = event.peer
                     tap.dismiss()
-                    session.jump(.receive)
+                }, review: {
+                    // Receiver: go straight to "Accept task?" with the same task, then reveal it.
+                    handoffDocs = event.docs
+                    transition { await session.jumpNow(.receive, docs: event.docs) }
+                    tap.dismiss()
+                }, notNow: {
+                    tap.report("declined")
+                    tap.endHandoff()
+                    tap.dismiss()
                 })
                 .transition(.opacity)
                 .zIndex(10)
+            }
+        }
+        .onChange(of: tap.remoteStep) { _, step in
+            // Sender follows the receiver: accepted → tracking, results → review the fix, declined → declined.
+            guard tap.activeRole == .sending, let step else { return }
+            switch step.step {
+            case "accepted": transition { await session.jumpNow(.track, docs: handoffDocs) }
+            case "results": transition { await session.jumpNow(.results, docs: handoffDocs) }
+            case "declined": transition { await session.jumpNow(.declined, docs: handoffDocs) }
+            default: break
             }
         }
         .animation(.smooth(duration: 0.25), value: tap.event)
         .animation(.smooth(duration: 0.3), value: tap.peerName)
         .onAppear { tap.owner = owner; tap.start(); syncTap() }
         .onChange(of: owner) { _, value in tap.owner = value }
-        .onChange(of: session.page) { _, _ in syncTap() }
+        .onChange(of: session.page) { _, page in
+            syncTap()
+            guard !transitioning else { return }
+            if page == .find { tap.endHandoff(); return } // started over
+            if tap.activeRole == .receiving {
+                switch page {
+                case .track: tap.report("accepted")
+                case .results: tap.report("results")
+                case .declined: tap.report("declined")
+                default: break
+                }
+            }
+        }
         .onChange(of: session.document) { _, _ in syncTap() }
         .onChange(of: tap.event) { _, event in
             if event != nil { session.document = nil; session.menu = false }
@@ -101,6 +143,22 @@ private struct RelayRoot: View {
     private func syncTap() {
         tap.holding = [.nearby, .intro, .identity, .drop, .packet].contains(session.page) || session.document == .example
         tap.title = session.name
+        tap.docs = session.docs || session.document == .example
+    }
+
+    /// The big "touch phones" banner only shows where it's useful: while holding a task to send,
+    /// or on the map ready to receive, and never once a handoff is under way.
+    private var bannerVisible: Bool {
+        tap.peerName != nil && tap.activeRole == nil && session.awaiting == nil && !transitioning
+            && (tap.holding || session.page.map)
+    }
+
+    private func transition(_ work: @escaping () async -> Void) {
+        transitioning = true
+        Task {
+            await work()
+            transitioning = false
+        }
     }
 
     private var header: some View {

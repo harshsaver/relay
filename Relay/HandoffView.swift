@@ -43,6 +43,23 @@ struct HandoffView: View {
     }
 
     @ViewBuilder private func content(compact: Bool) -> some View {
+        if let person = session.awaiting {
+            Spacer(minLength: 0)
+            StickPerson(id: person.lowercased(), name: person, height: compact ? 110 : 150, showsName: false)
+            VStack(spacing: 10) {
+                Text("Waiting for \(person)").font(.largeTitle.bold()).tracking(-1.1)
+                Text("\(person)’s phone is asking them to accept \(session.name.lowercased()).")
+                    .font(.body).foregroundStyle(Palette.soft).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                ProgressView().padding(.top, 8)
+            }
+            Spacer(minLength: 0)
+        } else {
+            pageContent(compact: compact)
+        }
+    }
+
+    @ViewBuilder private func pageContent(compact: Bool) -> some View {
         let hero: CGFloat = compact ? 88 : 128
         switch page {
         case .nearby, .intro:

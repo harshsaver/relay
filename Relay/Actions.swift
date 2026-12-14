@@ -2,6 +2,14 @@ import SwiftUI
 
 extension HandoffView {
     @ViewBuilder var actions: some View {
+        if session.awaiting != nil {
+            pair("Start over", "Cancel", { session.restart() }, { session.restart() })
+        } else {
+            pageActions
+        }
+    }
+
+    @ViewBuilder private var pageActions: some View {
         let go = session.go
         let agent = session.agent.name
         switch session.page {

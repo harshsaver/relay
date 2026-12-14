@@ -23,13 +23,24 @@ final class TapLink: NSObject {
         /// The other person's name, e.g. "Rich".
         let peer: String
         let title: String
+        let docs: Bool
+    }
+
+    /// A step the other phone reached after a handoff ("accepted", "results", "declined").
+    struct RemoteStep: Equatable {
+        let id = UUID()
+        let step: String
     }
 
     private(set) var peerName: String?
     private(set) var event: Event?
+    /// Set when a tap handoff happens; cleared when either phone starts over.
+    private(set) var activeRole: Role?
+    private(set) var remoteStep: RemoteStep?
     var owner = "Harsh" { didSet { if owner != oldValue { restart() } } }
     var holding = false { didSet { if holding != oldValue { sendState() } } }
     var title = "Fix the docs example" { didSet { if title != oldValue { sendState() } } }
+    var docs = false { didSet { if docs != oldValue { sendState() } } }
 
     private static let service = "relay-tap"
     private let window: TimeInterval = 0.6
@@ -42,10 +53,19 @@ final class TapLink: NSObject {
     private var browser: MCNearbyServiceBrowser?
     private let motion = CMMotionManager()
 
+    /// Peers seen by the browser, with their tie-break token, so we can re-invite without restarting browsing.
+    private var discovered: [MCPeerID: String] = [:]
+    /// Retired Multipeer objects are kept alive briefly: iOS finishes cancelling them asynchronously,
+    /// and releasing them at once crashes inside CFNetwork (_BrowserCancel on a freed object).
+    private var retired: [AnyObject] = []
+    /// When we last invited each peer, so overlapping invitations don't cancel each other.
+    private var invitedAt: [MCPeerID: Date] = [:]
+
     private var lastLocalBump: Date?
     private var lastPeerBump: Date?
     private var peerHolding = false
     private var peerTitle = ""
+    private var peerDocs = false
     private var peerToken = ""
 
     // MARK: Lifecycle
@@ -67,23 +87,75 @@ final class TapLink: NSObject {
     }
 
     func stop() {
+        advertiser?.delegate = nil
+        browser?.delegate = nil
+        session?.delegate = nil
         advertiser?.stopAdvertisingPeer()
         browser?.stopBrowsingForPeers()
         session?.disconnect()
         motion.stopDeviceMotionUpdates()
+        let old: [AnyObject] = [advertiser, browser, session].compactMap { $0 }
+        retired.append(contentsOf: old)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            self?.retired.removeAll { item in old.contains { $0 === item } }
+        }
         (me, session, advertiser, browser) = (nil, nil, nil, nil)
+        discovered = [:]
+        invitedAt = [:]
         peerName = nil
     }
 
     private func restart() { stop(); start() }
 
-    /// iOS pauses Multipeer when the app leaves the foreground; start fresh when it's back.
+    /// The same phone reappearing with a new peer ID means its app relaunched; our "connected" peer is a ghost.
+    /// Drop it now instead of waiting ~20s for Multipeer to time it out.
+    private func dropStaleConnection(to peer: MCPeerID) {
+        guard let session, !session.connectedPeers.isEmpty,
+              session.connectedPeers.allSatisfy({ $0.displayName == peer.displayName && $0 != peer }) else { return }
+        tapLog("stale connection to \(peer.displayName), resetting")
+        peerName = nil
+        replaceSession()
+    }
+
+    private func replaceSession() {
+        guard let me, let old = session else { return }
+        old.delegate = nil
+        old.disconnect()
+        retired.append(old)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.retired.removeAll { $0 === old } }
+        let fresh = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
+        fresh.delegate = self
+        session = fresh
+        invitedAt = [:]
+        tapLog("fresh session")
+    }
+
+    /// iOS pauses Multipeer when the app leaves the foreground; nudge reconnection when it's back.
     func resume() {
-        if let session, !session.connectedPeers.isEmpty { return }
-        restart()
+        guard session != nil else { start(); return }
+        inviteKnownPeers()
+    }
+
+    /// Invite every known peer we're responsible for inviting (lower token invites) that isn't connected.
+    private func inviteKnownPeers() {
+        guard let session, session.connectedPeers.isEmpty else { return } // demo pairs two phones
+        for (peer, theirs) in discovered where token < theirs { invite(peer) }
+    }
+
+    private func invite(_ peer: MCPeerID) {
+        guard let session, let browser, !session.connectedPeers.contains(peer) else { return }
+        if let last = invitedAt[peer], Date().timeIntervalSince(last) < 7 { return } // one in flight
+        invitedAt[peer] = Date()
+        tapLog("inviting \(peer.displayName)")
+        browser.invitePeer(peer, to: session, withContext: nil, timeout: 6)
     }
 
     func dismiss() { event = nil }
+
+    /// Tell the other phone how far this side of the handoff has got.
+    func report(_ step: String) { send(["type": "step", "step": step]) }
+
+    func endHandoff() { activeRole = nil; remoteStep = nil }
 
     /// Stage backup: long-press the status pill to fire the effect on both phones.
     func forceTap() {
@@ -119,12 +191,16 @@ final class TapLink: NSObject {
         if holding != peerHolding { sending = holding }
         else { sending = token < peerToken } // tie-break, same answer on both phones
         let person = peer.components(separatedBy: "’").first ?? peer
-        event = Event(role: sending ? .sending : .receiving, peer: person, title: sending ? title : peerTitle)
+        activeRole = sending ? .sending : .receiving
+        remoteStep = nil
+        event = Event(role: activeRole!, peer: person, title: sending ? title : peerTitle, docs: sending ? docs : peerDocs)
     }
 
     // MARK: Messages
 
-    private func sendState() { send(["type": "state", "holding": holding ? "1" : "0", "title": title, "t": token]) }
+    private func sendState() {
+        send(["type": "state", "holding": holding ? "1" : "0", "title": title, "docs": docs ? "1" : "0", "t": token])
+    }
 
     private func send(_ message: [String: String]) {
         guard let session, !session.connectedPeers.isEmpty,
@@ -137,6 +213,7 @@ final class TapLink: NSObject {
         case "state":
             peerHolding = message["holding"] == "1"
             peerTitle = message["title"] ?? ""
+            peerDocs = message["docs"] == "1"
             peerToken = message["t"] ?? ""
         case "bump":
             let now = Date()
@@ -144,6 +221,8 @@ final class TapLink: NSObject {
             if let local = lastLocalBump, abs(now.timeIntervalSince(local)) < window { fire() }
         case "force":
             fire()
+        case "step":
+            if let step = message["step"], activeRole != nil { remoteStep = RemoteStep(step: step) }
         default: break
         }
     }
@@ -153,17 +232,19 @@ extension TapLink: MCSessionDelegate {
     func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
         tapLog("state \(peerID.displayName) -> \(state.rawValue)")
         DispatchQueue.main.async {
+            guard session === self.session else { return } // late callback from a retired session
             switch state {
             case .connected:
+                self.invitedAt[peerID] = nil
                 self.peerName = peerID.displayName
                 self.sendState()
             case .notConnected:
                 if self.peerName == peerID.displayName { self.peerName = nil }
-                // Re-browse so the peer is "found" again and the pair can reconnect.
-                if session.connectedPeers.isEmpty {
-                    self.browser?.stopBrowsingForPeers()
-                    self.browser?.startBrowsingForPeers()
-                }
+                self.invitedAt[peerID] = nil
+                // A Multipeer session that lost its peer often refuses to reconnect: swap in a fresh one,
+                // then re-invite. Never stop/start browsing here (that crashed CFNetwork).
+                if session.connectedPeers.isEmpty { self.replaceSession() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.inviteKnownPeers() }
             default: break
             }
         }
@@ -171,7 +252,10 @@ extension TapLink: MCSessionDelegate {
 
     func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
         guard let message = try? JSONDecoder().decode([String: String].self, from: data) else { return }
-        DispatchQueue.main.async { self.receive(message) }
+        DispatchQueue.main.async {
+            guard session === self.session else { return }
+            self.receive(message)
+        }
     }
 
     func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
@@ -183,20 +267,35 @@ extension TapLink: MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDele
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID,
                     withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
         tapLog("invited by \(peerID.displayName)")
-        DispatchQueue.main.async { invitationHandler(self.session != nil, self.session) }
+        DispatchQueue.main.async {
+            guard self.session != nil else { invitationHandler(false, nil); return }
+            self.dropStaleConnection(to: peerID)
+            guard let session = self.session else { invitationHandler(false, nil); return }
+            invitationHandler(session.connectedPeers.isEmpty, session)
+        }
     }
 
     func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
         tapLog("found \(peerID.displayName) info=\(info ?? [:])")
         DispatchQueue.main.async {
             // Only one side invites, so the pair never double-connects.
-            guard let session = self.session, let theirs = info?["t"], self.token < theirs,
-                  !session.connectedPeers.contains(peerID) else { return }
-            browser.invitePeer(peerID, to: session, withContext: nil, timeout: 10)
+            guard let theirs = info?["t"] else { return }
+            // A relaunched app comes back with a new peer ID under the same name: forget the stale one.
+            for old in self.discovered.keys where old.displayName == peerID.displayName && old != peerID {
+                self.discovered[old] = nil
+                self.invitedAt[old] = nil
+            }
+            self.discovered[peerID] = theirs
+            self.dropStaleConnection(to: peerID)
+            guard self.token < theirs, self.session?.connectedPeers.isEmpty == true else { return }
+            self.invite(peerID)
         }
     }
 
-    func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) { tapLog("lost \(peerID.displayName)") }
+    func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
+        tapLog("lost \(peerID.displayName)")
+        DispatchQueue.main.async { self.discovered[peerID] = nil }
+    }
 
     func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) { tapLog("browse failed \(error)") }
 
@@ -208,9 +307,10 @@ extension TapLink: MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDele
 /// Large banner shown while another Relay phone is connected. Long-press is a stage backup for the tap.
 struct TapPill: View {
     let link: TapLink
+    var visible = true
 
     var body: some View {
-        if let peer = link.peerName {
+        if visible, let peer = link.peerName {
             HStack(spacing: 14) {
                 Image(systemName: "iphone.radiowaves.left.and.right")
                     .font(.system(size: 22, weight: .semibold))
@@ -247,6 +347,7 @@ struct TapHandoffEffect: View {
     let event: TapLink.Event
     let done: () -> Void
     let review: () -> Void
+    let notNow: () -> Void
 
     @State private var start = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -404,7 +505,7 @@ struct TapHandoffEffect: View {
             Spacer()
             VStack(spacing: 6) {
                 if !sending {
-                    Button(action: done) {
+                    Button(action: notNow) {
                         Text("Not now").font(.headline).foregroundStyle(Palette.blue).frame(minHeight: 44)
                     }
                 }

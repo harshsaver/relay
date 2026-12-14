@@ -2,12 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Relay finds other phones running Relay nearby so you can touch phones to hand off a task.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_relay-tap._tcp</string>
 		<string>_relay-tap._udp</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Relay finds other phones running Relay nearby so you can touch phones to hand off a task.</string>
 </dict>
 </plist>

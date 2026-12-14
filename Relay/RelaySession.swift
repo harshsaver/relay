@@ -65,8 +65,12 @@ final class RelaySession {
         restart()
     }
 
+    /// Name of the person this phone handed a task to by tapping, while waiting for them to accept.
+    var awaiting: String?
+
     func restart(withDocs: Bool = false) {
         generation &+= 1
+        awaiting = nil
         discovery?.cancel(); discovery = nil
         checking?.cancel(); checking = nil
         page = .find
@@ -259,8 +263,8 @@ final class RelaySession {
     /// The scene picker always creates a new, independent demo run.
     func jump(_ destination: RelayPage) { Task { await jumpNow(destination) } }
 
-    func jumpNow(_ destination: RelayPage) async {
-        restart()
+    func jumpNow(_ destination: RelayPage, docs: Bool = false) async {
+        restart(withDocs: docs)
         if destination == .find { return }
         await discoverNow()
         if destination == .devices || error != nil { return }
