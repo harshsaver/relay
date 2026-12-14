@@ -444,6 +444,11 @@ function report(){
   try { window.parent.postMessage({ relay: 'state', scene: key(), variant, auto, paused, frozen,
     theme: document.documentElement.dataset.theme }, '*'); } catch (e) {}
 }
+// After a click on the screen the focus is in this frame: hand keys to the simulator's shortcuts.
+addEventListener('keydown', e => {
+  if (window.parent === window || e.metaKey || e.ctrlKey || e.altKey) return;
+  try { window.parent.postMessage({ relay: 'key', key: e.key }, '*'); } catch (err) {}
+});
 addEventListener('message', e => {
   const d = e.data; if (!d || d.relay !== 'cmd') return;
   if (d.cmd === 'theme') setTheme(d.value);

@@ -186,17 +186,19 @@ function paintControls(){
 }
 addEventListener('message', e => {
   if (e.source !== charm.contentWindow) return;
-  const d = e.data; if (!d || d.relay !== 'state') return;
+  const d = e.data; if (d && d.relay === 'key') { shortcut(d.key); return; }
+  if (!d || d.relay !== 'state') return;
   variant = d.variant === 'stopped' ? 'stopped' : 'off';
   scene = d.scene; paintControls();
 });
 charm.addEventListener('load', () => { send('theme', resolved()); send('auto', auto.checked); });
 
+// Keys work from the page and, forwarded by the charm screen, after a click inside it.
+const KEYS = { t: 'tap', ' ': 'tap', a: 'accept', n: 'decline', s: 'stop', r: 'reset', p: 'pause' };
+function shortcut(key){ const cmd = KEYS[String(key).toLowerCase()]; if (cmd) send(cmd); return !!cmd; }
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const cmd = { t: 'tap', ' ': 'tap', a: 'accept', n: 'decline', s: 'stop', r: 'reset', p: 'pause' }[e.key.toLowerCase()];
-  if (!cmd || (e.key === ' ' && e.target.closest('button'))) return;
-  e.preventDefault(); send(cmd);
+  if (e.metaKey || e.ctrlKey || e.altKey || (e.key === ' ' && e.target.closest('button, input'))) return;
+  if (shortcut(e.key)) e.preventDefault();
 });
 
 if (q.get('bare') === '1') document.body.classList.add('bare');
