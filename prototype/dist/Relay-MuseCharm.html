@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Relay · Muse Charm simulator</title>
+<style>
+/* Muse Charm simulator for Relay (issue #3). One self-contained file with no network requests:
+   the charm screen (Relay-MuseCharm-Screen.html) is embedded as the srcdoc of a 480 × 480 iframe,
+   and the device frame draws it at 240 × 240. Source file: charm/build.mjs writes dist/Relay-MuseCharm.html. */
+:root{--sans:-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;--k:.5;--s:calc(480px * var(--k))}
+html[data-theme="light"]{color-scheme:light;--bg:#f2f2f7;--card:#fff;--ink:#000;--soft:#6c6c70;--blue:#007aff;
+  --fill:rgba(118,118,128,.12);--sep:rgba(60,60,67,.16);
+  --body:linear-gradient(150deg,#fdfdff 0%,#dcdce1 38%,#bdbdc4 68%,#efeff3 100%);--edge:#a8a8b0;
+  --shadow:0 44px 80px -24px rgba(28,40,90,.38),0 14px 26px -10px rgba(28,40,90,.22)}
+html[data-theme="dark"]{color-scheme:dark;--bg:#000;--card:#1c1c1e;--ink:#fff;--soft:rgba(235,235,245,.62);--blue:#0a84ff;
+  --fill:rgba(118,118,128,.24);--sep:rgba(84,84,88,.55);
+  --body:linear-gradient(150deg,#5d5d65 0%,#2b2b30 38%,#18181b 68%,#3b3b42 100%);--edge:#4a4a52;
+  --shadow:0 44px 90px -24px rgba(10,132,255,.22),0 14px 30px -10px rgba(0,0,0,.9)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--sans);
+  display:flex;flex-direction:column;align-items:center;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer}
+button:disabled{cursor:default;opacity:.4}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+header{width:100%;max-width:1000px;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font:700 22px/1 var(--sans);letter-spacing:-.01em}
+.brand svg{width:26px;height:26px;color:var(--blue)}
+.brand small{font:500 15px/1 var(--sans);color:var(--soft);margin-left:4px;letter-spacing:0}
+.seg{display:inline-flex;background:var(--fill);border-radius:9px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--ink);font:500 13px/1 var(--sans);padding:7px 12px;border-radius:7px}
+.seg button[aria-pressed="true"]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+
+main{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;gap:26px;padding:8px 24px 36px}
+.stage{display:grid;place-items:center;padding:calc(var(--s) * .12) 0 0}
+
+/* A generic device frame: a 53.6 mm body around a 36 mm screen (1.49×), black glass, camera notch.
+   Not Meta’s industrial design: no logos, no plush. */
+.body{position:relative;width:calc(var(--s) * 1.49);height:calc(var(--s) * 1.49);border-radius:calc(var(--s) * .56);
+  background:var(--body);box-shadow:var(--shadow),inset 0 1.5px 1px rgba(255,255,255,.55),inset 0 -2px 4px rgba(0,0,0,.28);
+  display:grid;place-items:center}
+.glass{position:relative;width:calc(var(--s) * 1.4);height:calc(var(--s) * 1.4);border-radius:calc(var(--s) * .515);
+  background:#050507;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 0 0 1px rgba(0,0,0,.35);display:grid;place-items:center}
+.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.07) 0%,transparent 36%)}
+.screen{position:relative;width:var(--s);height:var(--s);border-radius:calc(var(--s) * .3);overflow:hidden;background:#000;
+  isolation:isolate;-webkit-mask-image:-webkit-radial-gradient(white,black)}
+.screen iframe{position:absolute;left:0;top:0;width:480px;height:480px;border:0;display:block;
+  transform:scale(var(--k));transform-origin:0 0}
+.camera{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.side{position:absolute;background:linear-gradient(90deg,var(--edge),rgba(255,255,255,.35),var(--edge));border-radius:4px}
+.side.touch-id{right:calc(var(--s) * -.016);top:40%;width:calc(var(--s) * .022);height:calc(var(--s) * .2)}
+.side.volume{left:calc(var(--s) * -.016);width:calc(var(--s) * .022);height:calc(var(--s) * .11)}
+.side.volume.up{top:31%}.side.volume.down{top:46%}
+
+.status{font:600 17px/1.3 var(--sans);text-align:center;min-height:22px}
+.status span{color:var(--soft);font-weight:400}
+
+.panel{width:100%;max-width:520px;display:flex;flex-direction:column;gap:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.primary{border:0;border-radius:14px;height:50px;padding:0 28px;background:var(--blue);color:#fff;font:600 17px/1 var(--sans);min-width:220px}
+.secondary{border:0;border-radius:12px;height:40px;padding:0 16px;background:var(--fill);color:var(--blue);font:600 15px/1 var(--sans)}
+.screens{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.screens button{border:1px solid var(--sep);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 13px;font:500 13px/1 var(--sans)}
+.screens button[aria-current="step"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.options{align-items:center;gap:18px}
+.switch{display:inline-flex;align-items:center;gap:8px;font:500 14px/1 var(--sans);cursor:pointer}
+.switch input{appearance:none;-webkit-appearance:none;width:42px;height:26px;border-radius:13px;background:var(--fill);position:relative;margin:0;cursor:pointer;transition:background .2s}
+.switch input::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:10px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.switch input:checked{background:#34c759}
+.switch input:checked::after{transform:translateX(16px)}
+.note{max-width:560px;margin:0;text-align:center;font:400 13px/1.5 var(--sans);color:var(--soft)}
+.note kbd{font:500 12px/1 ui-monospace,monospace;border:1px solid var(--sep);border-radius:5px;padding:1px 5px;background:var(--card);color:var(--ink)}
+body.bare header,body.bare .panel,body.bare .note,body.bare .status{display:none}
+body.bare main{justify-content:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4"/></svg>Relay<small>Muse Charm simulator</small></div>
+  <div class="seg" id="theme" role="group" aria-label="Appearance">
+    <button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button>
+  </div>
+</header>
+
+<main>
+  <div class="stage">
+    <div class="body">
+      <i class="side volume up"></i><i class="side volume down"></i><i class="side touch-id"></i>
+      <div class="glass">
+        <div class="screen">
+          <iframe id="charm" title="Rich’s Muse screen" width="480" height="480" srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot; data-theme=&quot;dark&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1, user-scalable=no&quot;&gt;
+&lt;meta name=&quot;color-scheme&quot; content=&quot;dark only&quot;&gt;
+&lt;link rel=&quot;icon&quot; href=&quot;data:,&quot;&gt;
+&lt;title&gt;Relay on Rich’s Muse&lt;/title&gt;
+&lt;style&gt;
+/* Relay on the Muse Charm (issue #3): a task lands on Rich’s Muse after Harsh’s tap.
+   Idle → tap → Incoming → Accept → Working → Done, and Not now / Stop → No access.
+   The stage is 480 × 480 CSS px, the page size of a real Muse Charm: the issue’s 240 × 240 layout at 2×.
+   Copy, colors and art follow the native app (Relay/*.swift, Art/stick-figures).
+   Source file: charm/build.mjs inlines the art and writes dist/Relay-MuseCharm-Screen.html. */
+:root{--sans:-apple-system,BlinkMacSystemFont,Roboto,&quot;Helvetica Neue&quot;,Arial,system-ui,sans-serif;
+  --mono:ui-monospace,&quot;SF Mono&quot;,&quot;Roboto Mono&quot;,&quot;Droid Sans Mono&quot;,monospace}
+/* iOS system colors (Palette in Style.swift). Dark by default: the Charm runs in dark mode and on OLED the
+   grouped background is pure black. Light exists for the simulator. The light secondary label is a little
+   darker than iOS so it reads at 2 inches. */
+html[data-theme=&quot;dark&quot;]{color-scheme:dark only;--bg:#000;--card:#1c1c1e;--ink:#fff;--soft:rgba(235,235,245,.62);
+  --blue:#0a84ff;--green:#30d158;--red:#ff453a;--cyan:#64d2ff;--fill:rgba(118,118,128,.28);--shadow:none}
+html[data-theme=&quot;light&quot;]{color-scheme:light only;--bg:#f2f2f7;--card:#fff;--ink:#000;--soft:#6c6c70;
+  --blue:#007aff;--green:#34c759;--red:#ff3b30;--cyan:#32ade6;--fill:rgba(118,118,128,.14);--shadow:0 6px 18px rgba(0,0,0,.07)}
+html[data-theme=&quot;light&quot;] .dark-only,html[data-theme=&quot;dark&quot;] .light-only{display:none}
+
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:var(--sans);color:var(--ink)}
+#stage{position:fixed;left:50%;top:50%;width:480px;height:480px;overflow:hidden;background:var(--bg);
+  transform:translate(-50%,-50%)}
+svg use{pointer-events:none}
+
+/* Next to the camera: the brand on the left, one dot per step on the right. */
+#brand{position:absolute;left:70px;width:100px;top:28px;height:32px;z-index:5;display:flex;align-items:center;
+  justify-content:flex-end;gap:6px;font:600 22px/1 var(--sans);color:var(--ink)}
+#brand svg{width:24px;height:24px;color:var(--blue)}
+#dots{position:absolute;left:318px;top:40px;height:8px;display:flex;gap:8px;z-index:5}
+#dots i{width:8px;height:8px;border-radius:4px;background:var(--soft);opacity:.45;transition:width .25s,opacity .25s,background .25s}
+#dots i.on{width:22px;background:var(--blue);opacity:1}
+
+/* Scenes: one at a time. data-at = the millisecond of the scene at which an element appears. */
+.scene{position:absolute;inset:0;visibility:hidden;opacity:0;transition:opacity .35s,visibility 0s linear .35s}
+.scene.on,.scene.under{visibility:visible;opacity:1;transition:opacity .35s}
+[data-at]{opacity:0;transform:translateY(10px);transition:opacity .4s,transform .4s}
+[data-at].in{opacity:1;transform:none}
+[data-at]:not(.in){pointer-events:none}
+.gone{display:none!important}
+
+.mid{position:absolute;left:48px;width:384px;text-align:center}
+.title{font:700 44px/1.1 var(--sans);letter-spacing:-.02em}
+.sub{font:400 22px/1.2 var(--sans);color:var(--soft)}
+.card{position:absolute;left:48px;width:384px;box-sizing:border-box;background:var(--card);border-radius:22px;box-shadow:var(--shadow)}
+.orb{position:absolute}
+.orb svg{display:block;width:100%;height:100%}
+.ico{display:block;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* Idle */
+#idle-orb{left:156px;top:84px;width:168px;height:168px}
+.pulse{position:absolute;left:156px;top:84px;width:168px;height:168px;border-radius:50%;
+  box-shadow:0 0 0 3px var(--blue);opacity:0;animation:pulse 2.6s ease-out infinite}
+.pulse.late{animation-delay:1.3s}
+@keyframes pulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.32);opacity:0}}
+.ready{top:330px;height:32px;display:flex;align-items:center;justify-content:center;gap:10px;font:600 26px/1 var(--sans)}
+.ready b{width:12px;height:12px;border-radius:6px;background:var(--green)}
+
+/* Incoming: the tap effect (dim, edge flash, shockwaves, sparks) and the card dropping in */
+#veil{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+#impact{position:absolute;left:0;top:0;width:480px;height:480px;pointer-events:none;z-index:3}
+#figure{position:absolute;left:210px;top:66px;width:60px;height:96px}
+#figure svg{width:100%;height:100%;display:block}
+.badge{position:absolute;left:254px;top:132px;width:34px;height:34px;border-radius:17px;background:var(--blue);
+  color:#fff;display:grid;place-items:center;box-shadow:0 0 0 4px var(--bg)}
+.badge svg{width:20px;height:20px;stroke-width:3}
+#task{top:248px;height:100px;padding:10px 14px;display:flex;align-items:center;gap:12px;z-index:4;will-change:transform,opacity}
+.doc{flex:0 0 52px;width:52px;height:52px;border-radius:16px;background:var(--blue);display:grid;place-items:center;color:#fff}
+.doc svg{width:28px;height:28px;stroke-width:2.4}
+.task-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.task-text b{font:600 24px/28px var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-text span{font:400 22px/26px var(--sans);color:var(--soft);white-space:nowrap}
+.task-text .fail{color:var(--red);display:flex;align-items:center;gap:6px}
+.task-text .fail svg{width:18px;height:18px;stroke-width:3}
+.btn{position:absolute;top:360px;height:72px;border:0;border-radius:36px;font:600 26px/1 var(--sans);
+  display:flex;align-items:center;justify-content:center;gap:8px;transition:opacity .4s,transform .15s,background .25s,color .25s}
+.btn span{display:inline-flex;align-items:center;gap:8px}
+.btn svg{width:26px;height:26px;stroke-width:3}
+#notnow{left:48px;width:136px;background:var(--fill);color:var(--blue)}
+#accept{left:196px;width:236px;background:var(--blue);color:#fff;font-size:28px}
+.btn.press,.btn:active{transform:scale(.95)}
+#accept.accepted{background:var(--green)}
+
+/* Working */
+#work-orb{left:176px;top:84px;width:128px;height:128px}
+#ring{position:absolute;left:160px;top:68px;width:160px;height:160px;transform:rotate(-90deg)}
+#ring circle{fill:none;stroke-width:6}
+#ring .track{stroke:var(--fill)}
+#ring .fill{stroke:var(--blue);stroke-linecap:round;stroke-dasharray:477.5;stroke-dashoffset:477.5}
+.working{top:240px;font:700 30px/36px var(--sans);letter-spacing:-.01em}
+.bar{position:absolute;left:72px;width:336px;top:328px;height:10px;border-radius:5px;background:var(--fill);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:5px;background:var(--blue)}
+#step{top:350px}
+.access{top:390px;height:30px;display:flex;align-items:center;justify-content:center;gap:8px;font:500 22px/1 var(--sans)}
+.access svg{width:24px;height:24px;color:var(--green)}
+
+/* Done */
+#done-orb{left:184px;top:72px;width:112px;height:112px}
+.badge.green{left:264px;top:150px;width:38px;height:38px;border-radius:19px;background:var(--green)}
+.change{top:292px;height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.change .diff{font:500 28px/1 var(--mono);display:flex;align-items:center;gap:14px}
+.change .old{color:var(--red);text-decoration:line-through;text-decoration-thickness:2px}
+.change .new{color:var(--green)}
+.change .arrow{color:var(--soft);font-family:var(--sans)}
+.change .pass{display:flex;align-items:center;gap:8px;font:600 22px/1 var(--sans);color:var(--green)}
+.change .pass svg{width:22px;height:22px;stroke-width:3}
+
+/* No access */
+#off-orb{left:168px;top:76px;width:144px;height:144px;filter:saturate(0);opacity:.6}
+.saved{top:340px;height:80px;padding:0 16px;display:flex;flex-direction:column;justify-content:center;gap:4px;text-align:center}
+.saved b{font:600 24px/1.15 var(--sans)}
+
+/* Pause (long press) */
+#paused{position:absolute;left:150px;width:180px;top:212px;height:56px;border-radius:28px;background:var(--card);
+  box-shadow:0 0 0 2px var(--soft);display:none;align-items:center;justify-content:center;gap:10px;font:600 24px/1 var(--sans);z-index:8}
+#paused svg{width:20px;height:20px;fill:var(--ink)}
+#stage.paused #paused{display:flex}
+#stage.paused .scene.on{opacity:.35}
+#stage.paused *,#stage.frozen *{animation-play-state:paused!important}
+#stage.frozen *{transition:none!important}
+@media (prefers-reduced-motion:reduce){#stage *{transition:none!important;animation:none!important}#impact{display:none}}
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;!-- Art from Art/stick-figures, inlined once as symbols. --&gt;
+&lt;svg width=&quot;0&quot; height=&quot;0&quot; style=&quot;position:absolute&quot; aria-hidden=&quot;true&quot;&gt;&lt;defs&gt;&lt;symbol id=&quot;art-agent-rich&quot; viewBox=&quot;0 0 600 600&quot;&gt;&lt;defs&gt;&lt;linearGradient id=&quot;agent-rich-sea&quot; x1=&quot;15%&quot; y1=&quot;0%&quot; x2=&quot;78%&quot; y2=&quot;100%&quot;&gt;&lt;stop stop-color=&quot;#478aff&quot;/&gt;&lt;stop offset=&quot;.60&quot; stop-color=&quot;#302bca&quot;/&gt;&lt;stop offset=&quot;1&quot; stop-color=&quot;#8eeaff&quot;/&gt;&lt;/linearGradient&gt;&lt;radialGradient id=&quot;agent-rich-sky&quot; cx=&quot;64%&quot; cy=&quot;6%&quot; r=&quot;65%&quot;&gt;&lt;stop stop-color=&quot;#c4ffff&quot;/&gt;&lt;stop offset=&quot;.28&quot; stop-color=&quot;#58eaff&quot;/&gt;&lt;stop offset=&quot;1&quot; stop-color=&quot;#58eaff&quot; stop-opacity=&quot;0&quot;/&gt;&lt;/radialGradient&gt;&lt;radialGradient id=&quot;agent-rich-orchid&quot; cx=&quot;16%&quot; cy=&quot;80%&quot; r=&quot;66%&quot;&gt;&lt;stop stop-color=&quot;#ffddff&quot;/&gt;&lt;stop offset=&quot;.37&quot; stop-color=&quot;#a47bff&quot;/&gt;&lt;stop offset=&quot;1&quot; stop-color=&quot;#a47bff&quot; stop-opacity=&quot;0&quot;/&gt;&lt;/radialGradient&gt;&lt;linearGradient id=&quot;agent-rich-crest&quot; x1=&quot;17%&quot; y1=&quot;0%&quot; x2=&quot;93%&quot; y2=&quot;90%&quot;&gt;&lt;stop stop-color=&quot;#f5ffff&quot; stop-opacity=&quot;.72&quot;/&gt;&lt;stop offset=&quot;.40&quot; stop-color=&quot;#478aff&quot; stop-opacity=&quot;.31&quot;/&gt;&lt;stop offset=&quot;1&quot; stop-color=&quot;#3019af&quot; stop-opacity=&quot;.78&quot;/&gt;&lt;/linearGradient&gt;&lt;linearGradient id=&quot;agent-rich-flow&quot; x1=&quot;32%&quot; y1=&quot;24%&quot; x2=&quot;74%&quot; y2=&quot;100%&quot;&gt;&lt;stop stop-color=&quot;#ffddff&quot; stop-opacity=&quot;.67&quot;/&gt;&lt;stop offset=&quot;.46&quot; stop-color=&quot;#a47bff&quot; stop-opacity=&quot;.48&quot;/&gt;&lt;stop offset=&quot;1&quot; stop-color=&quot;#a47bff&quot; stop-opacity=&quot;0&quot;/&gt;&lt;/linearGradient&gt;&lt;linearGradient id=&quot;agent-rich-ripple&quot; x1=&quot;25%&quot; y1=&quot;17%&quot; x2=&quot;77%&quot; y2=&quot;89%&quot;&gt;&lt;stop stop-color=&quot;#efffff&quot; stop-opacity=&quot;.69&quot;/&gt;&lt;stop offset=&quot;.4&quot; stop-color=&quot;#4ce8ff&quot; stop-opacity=&quot;.70&quot;/&gt;&lt;stop offset=&quot;1&quot; stop-color=&quot;#478aff&quot; stop-opacity=&quot;.16&quot;/&gt;&lt;/linearGradient&gt;&lt;radialGradient id=&quot;agent-rich-rim&quot; cx=&quot;50%&quot; cy=&quot;50%&quot; r=&quot;50%&quot;&gt;&lt;stop offset=&quot;.90&quot; stop-color=&quot;#c4ffff&quot; stop-opacity=&quot;0&quot;/&gt;&lt;stop offset=&quot;.98&quot; stop-color=&quot;#c4ffff&quot; stop-opacity=&quot;.35&quot;/&gt;&lt;stop offset=&quot;1&quot; stop-color=&quot;#ffffff&quot; stop-opacity=&quot;.87&quot;/&gt;&lt;/radialGradient&gt;&lt;/defs&gt;&lt;circle cx=&quot;300&quot; cy=&quot;300&quot; r=&quot;287&quot; fill=&quot;url(#agent-rich-sea)&quot;/&gt;&lt;circle cx=&quot;300&quot; cy=&quot;300&quot; r=&quot;287&quot; fill=&quot;url(#agent-rich-sky)&quot;/&gt;&lt;circle cx=&quot;300&quot; cy=&quot;300&quot; r=&quot;287&quot; fill=&quot;url(#agent-rich-orchid)&quot;/&gt;&lt;path d=&quot;M13 300 C91 240 199 96 361 89 C510 79 583 181 587 300 A287 287 0 0 1 13 300Z&quot; fill=&quot;url(#agent-rich-crest)&quot;/&gt;&lt;path d=&quot;M88 493.44 C154 359 264 313 403 307 C488 304 553 345 562 417.15 A287 287 0 0 1 88 493.44Z&quot; fill=&quot;url(#agent-rich-ripple)&quot;/&gt;&lt;path d=&quot;M13 300 C144 143 347 310 486 360 Q535 378 577 375.1 A287 287 0 0 1 13 300Z&quot; fill=&quot;url(#agent-rich-flow)&quot;/&gt;&lt;path d=&quot;M14 296 Q160 168 385 312&quot; stroke=&quot;#ffffff&quot; stroke-opacity=&quot;.2&quot; stroke-width=&quot;4&quot; fill=&quot;none&quot;/&gt;&lt;circle cx=&quot;300&quot; cy=&quot;300&quot; r=&quot;287&quot; fill=&quot;url(#agent-rich-rim)&quot;/&gt;&lt;/symbol&gt;&lt;symbol id=&quot;art-harsh-wave&quot; viewBox=&quot;0 0 341 550&quot;&gt;&lt;g stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M0 -185L-16.56 -92.5L-47 -7&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;11&quot;/&gt;&lt;path d=&quot;M-50 -6L-24 -6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;15&quot;/&gt;&lt;path d=&quot;M0 -185L28.56 -92.5L47 -7&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;11&quot;/&gt;&lt;path d=&quot;M44 -6L70 -6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;15&quot;/&gt;&lt;path d=&quot;M0 -185L5 -317&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;13&quot;/&gt;&lt;path d=&quot;M1 -293L-51 -238L-63 -164&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;10&quot;/&gt;&lt;path d=&quot;M-53 -164A10 10 0 1 0 -73 -164A10 10 0 1 0 -53 -164Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M1 -293L68.293 -311.974L115 -364&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;10&quot;/&gt;&lt;path d=&quot;M125 -364A10 10 0 1 0 105 -364A10 10 0 1 0 125 -364Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M130 -385Q143 -373 139 -353&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#fc8800&quot; stroke-width=&quot;6&quot;/&gt;&lt;path d=&quot;M142 -396Q162 -379 155 -351&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#fc8800&quot; stroke-width=&quot;6&quot;/&gt;&lt;path d=&quot;M-9 -308L-32.5 -275L-32 -241.6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;26&quot;/&gt;&lt;path d=&quot;M-9 -308L-32.5 -275L-32 -241.6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#fc8800&quot; stroke-width=&quot;17&quot;/&gt;&lt;path d=&quot;M63 0A63 63 0 1 0 -63 0A63 63 0 1 0 63 0Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#fffefa&quot;/&gt;&lt;path d=&quot;M63 0A63 63 0 1 0 -63 0A63 63 0 1 0 63 0Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;8&quot;/&gt;&lt;path d=&quot;M-60 -13C-84 -68 -48 -84 -9 -75Q15 -86 47 -89Q38 -75 36 -69Q70 -71 65 -46Q45 -24 -4 -35Q-48 -39 -60 -13&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M-60 -13C-84 -68 -48 -84 -9 -75Q15 -86 47 -89Q38 -75 36 -69Q70 -71 65 -46Q45 -24 -4 -35Q-48 -39 -60 -13&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;3&quot;/&gt;&lt;path d=&quot;M-42 -60Q-21 -70 5 -62&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#525762&quot; stroke-width=&quot;4&quot;/&gt;&lt;path d=&quot;M-7.2 1A4.8 7.2 0 1 0 -16.8 1A4.8 7.2 0 1 0 -7.2 1Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M34.8 1A4.8 7.2 0 1 0 25.2 1A4.8 7.2 0 1 0 34.8 1Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M-3 27Q9 43 22 26&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;4.5&quot;/&gt;&lt;path d=&quot;M-21 20A7 4 0 1 0 -35 20A7 4 0 1 0 -21 20Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#ff9863&quot; fill-opacity=&quot;0.29&quot;/&gt;&lt;path d=&quot;M-24 -325H35Q47 -325 47 -313V-310Q47 -298 35 -298H-24Q-36 -298 -36 -310V-313Q-36 -325 -24 -325Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;#fc8800&quot;/&gt;&lt;path d=&quot;M-24 -325H35Q47 -325 47 -313V-310Q47 -298 35 -298H-24Q-36 -298 -36 -310V-313Q-36 -325 -24 -325Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;5.5&quot;/&gt;&lt;/g&gt;&lt;/symbol&gt;&lt;symbol id=&quot;art-harsh-wave-dark&quot; viewBox=&quot;0 0 341 550&quot;&gt;&lt;g stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M-9 -308L-32.5 -275L-32 -241.6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;33&quot;/&gt;&lt;path d=&quot;M63 0A63 63 0 1 0 -63 0A63 63 0 1 0 63 0Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;15&quot;/&gt;&lt;path d=&quot;M-60 -13C-84 -68 -48 -84 -9 -75Q15 -86 47 -89Q38 -75 36 -69Q70 -71 65 -46Q45 -24 -4 -35Q-48 -39 -60 -13&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;9&quot;/&gt;&lt;path d=&quot;M-24 -325H35Q47 -325 47 -313V-310Q47 -298 35 -298H-24Q-36 -298 -36 -310V-313Q-36 -325 -24 -325Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;12.5&quot;/&gt;&lt;path d=&quot;M0 -185L-16.56 -92.5L-47 -7&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;11&quot;/&gt;&lt;path d=&quot;M-50 -6L-24 -6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;15&quot;/&gt;&lt;path d=&quot;M0 -185L28.56 -92.5L47 -7&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;11&quot;/&gt;&lt;path d=&quot;M44 -6L70 -6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;15&quot;/&gt;&lt;path d=&quot;M0 -185L5 -317&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;13&quot;/&gt;&lt;path d=&quot;M1 -293L-51 -238L-63 -164&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;10&quot;/&gt;&lt;path d=&quot;M-53 -164A10 10 0 1 0 -73 -164A10 10 0 1 0 -53 -164Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;#f7faff&quot;/&gt;&lt;path d=&quot;M1 -293L68.293 -311.974L115 -364&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#f7faff&quot; stroke-width=&quot;10&quot;/&gt;&lt;path d=&quot;M125 -364A10 10 0 1 0 105 -364A10 10 0 1 0 125 -364Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;#f7faff&quot;/&gt;&lt;path d=&quot;M130 -385Q143 -373 139 -353&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#fc8800&quot; stroke-width=&quot;6&quot;/&gt;&lt;path d=&quot;M142 -396Q162 -379 155 -351&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#fc8800&quot; stroke-width=&quot;6&quot;/&gt;&lt;path d=&quot;M-9 -308L-32.5 -275L-32 -241.6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;26&quot;/&gt;&lt;path d=&quot;M-9 -308L-32.5 -275L-32 -241.6&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#fc8800&quot; stroke-width=&quot;17&quot;/&gt;&lt;path d=&quot;M63 0A63 63 0 1 0 -63 0A63 63 0 1 0 63 0Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#fffefa&quot;/&gt;&lt;path d=&quot;M63 0A63 63 0 1 0 -63 0A63 63 0 1 0 63 0Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;8&quot;/&gt;&lt;path d=&quot;M-60 -13C-84 -68 -48 -84 -9 -75Q15 -86 47 -89Q38 -75 36 -69Q70 -71 65 -46Q45 -24 -4 -35Q-48 -39 -60 -13&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M-60 -13C-84 -68 -48 -84 -9 -75Q15 -86 47 -89Q38 -75 36 -69Q70 -71 65 -46Q45 -24 -4 -35Q-48 -39 -60 -13&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;3&quot;/&gt;&lt;path d=&quot;M-42 -60Q-21 -70 5 -62&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#525762&quot; stroke-width=&quot;4&quot;/&gt;&lt;path d=&quot;M-7.2 1A4.8 7.2 0 1 0 -16.8 1A4.8 7.2 0 1 0 -7.2 1Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M34.8 1A4.8 7.2 0 1 0 25.2 1A4.8 7.2 0 1 0 34.8 1Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#191b22&quot;/&gt;&lt;path d=&quot;M-3 27Q9 43 22 26&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;4.5&quot;/&gt;&lt;path d=&quot;M-21 20A7 4 0 1 0 -35 20A7 4 0 1 0 -21 20Z&quot; transform=&quot;translate(165 529) translate(11 -386)&quot; fill=&quot;#ff9863&quot; fill-opacity=&quot;0.29&quot;/&gt;&lt;path d=&quot;M-24 -325H35Q47 -325 47 -313V-310Q47 -298 35 -298H-24Q-36 -298 -36 -310V-313Q-36 -325 -24 -325Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;#fc8800&quot;/&gt;&lt;path d=&quot;M-24 -325H35Q47 -325 47 -313V-310Q47 -298 35 -298H-24Q-36 -298 -36 -310V-313Q-36 -325 -24 -325Z&quot; transform=&quot;translate(165 529)&quot; fill=&quot;none&quot; stroke=&quot;#191b22&quot; stroke-width=&quot;5.5&quot;/&gt;&lt;/g&gt;&lt;/symbol&gt;&lt;/defs&gt;&lt;/svg&gt;
+
+&lt;div id=&quot;stage&quot;&gt;
+
+  &lt;!-- Idle: Rich’s Muse, waiting --&gt;
+  &lt;section class=&quot;scene&quot; data-key=&quot;idle&quot; data-name=&quot;Idle&quot; data-dur=&quot;4200&quot; data-next=&quot;incoming&quot; data-wait=&quot;900&quot;&gt;
+    &lt;i class=&quot;pulse&quot;&gt;&lt;/i&gt;&lt;i class=&quot;pulse late&quot;&gt;&lt;/i&gt;
+    &lt;div class=&quot;orb&quot; id=&quot;idle-orb&quot;&gt;&lt;svg&gt;&lt;use href=&quot;#art-agent-rich&quot; width=&quot;100%&quot; height=&quot;100%&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
+    &lt;div class=&quot;mid title&quot; style=&quot;top:268px&quot;&gt;Rich’s Muse&lt;/div&gt;
+    &lt;div class=&quot;mid ready&quot;&gt;&lt;b&gt;&lt;/b&gt;Ready&lt;/div&gt;
+    &lt;div class=&quot;mid sub&quot; style=&quot;top:392px&quot; data-at=&quot;600&quot;&gt;Tap to simulate a handoff&lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;!-- Incoming: Harsh touched his iPhone to Rich’s Muse --&gt;
+  &lt;section class=&quot;scene&quot; data-key=&quot;incoming&quot; data-name=&quot;Incoming&quot; data-dur=&quot;5400&quot; data-next=&quot;working&quot; data-wait=&quot;4300&quot;
+           data-sound=&quot;arrive@0 haptic@1050 accept@4400&quot;&gt;
+    &lt;div id=&quot;veil&quot;&gt;&lt;/div&gt;
+    &lt;div id=&quot;figure&quot; data-at=&quot;1300&quot;&gt;
+      &lt;svg&gt;&lt;use class=&quot;light-only&quot; href=&quot;#art-harsh-wave&quot; width=&quot;100%&quot; height=&quot;100%&quot;/&gt;&lt;use class=&quot;dark-only&quot; href=&quot;#art-harsh-wave-dark&quot; width=&quot;100%&quot; height=&quot;100%&quot;/&gt;&lt;/svg&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;badge&quot; data-at=&quot;1300&quot;&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M12 5v13M6 12l6 6 6-6&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
+    &lt;div class=&quot;mid title&quot; style=&quot;top:170px;font-size:32px&quot; data-at=&quot;1300&quot;&gt;Harsh sent you a task&lt;/div&gt;
+    &lt;div class=&quot;mid sub&quot; style=&quot;top:212px;white-space:nowrap&quot; data-at=&quot;1300&quot;&gt;Nothing happens until you say yes.&lt;/div&gt;
+    &lt;div class=&quot;card&quot; id=&quot;task&quot;&gt;
+      &lt;span class=&quot;doc&quot;&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M6 3h8l4 4v14H6z&quot;/&gt;&lt;path d=&quot;M14 3v4h4M9 12h6M9 16h6&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;
+      &lt;span class=&quot;task-text&quot;&gt;&lt;b&gt;Fix the docs example&lt;/b&gt;&lt;span&gt;T-17 · send.ts&lt;/span&gt;
+        &lt;span class=&quot;fail&quot;&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M7 7l10 10M17 7L7 17&quot;/&gt;&lt;/svg&gt;1 failing check&lt;/span&gt;&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;button class=&quot;btn&quot; id=&quot;notnow&quot; data-action=&quot;decline&quot; data-at=&quot;1300&quot;&gt;Not now&lt;/button&gt;
+    &lt;button class=&quot;btn&quot; id=&quot;accept&quot; data-action=&quot;accept&quot; data-at=&quot;1300&quot; data-classes=&quot;press@4400-4650 accepted@4650&quot;&gt;
+      &lt;span data-until=&quot;4650&quot;&gt;Accept&lt;/span&gt;
+      &lt;span class=&quot;gone&quot; data-classes=&quot;gone@0-4650&quot;&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M5 12.5l4.5 4.5L19 7&quot;/&gt;&lt;/svg&gt;Accepted&lt;/span&gt;
+    &lt;/button&gt;
+  &lt;/section&gt;
+
+  &lt;!-- Working: Rich’s agent fixes line 3 --&gt;
+  &lt;section class=&quot;scene&quot; data-key=&quot;working&quot; data-name=&quot;Working&quot; data-dur=&quot;7600&quot; data-next=&quot;done&quot; data-sound=&quot;tick@2400 tick@4800&quot;&gt;
+    &lt;svg id=&quot;ring&quot; viewBox=&quot;0 0 160 160&quot;&gt;&lt;circle class=&quot;track&quot; cx=&quot;80&quot; cy=&quot;80&quot; r=&quot;76&quot;/&gt;&lt;circle class=&quot;fill&quot; id=&quot;arc&quot; cx=&quot;80&quot; cy=&quot;80&quot; r=&quot;76&quot;/&gt;&lt;/svg&gt;
+    &lt;div class=&quot;orb&quot; id=&quot;work-orb&quot;&gt;&lt;svg&gt;&lt;use href=&quot;#art-agent-rich&quot; width=&quot;100%&quot; height=&quot;100%&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
+    &lt;div class=&quot;mid working&quot;&gt;Rich’s agent is&lt;br&gt;checking line 3&lt;/div&gt;
+    &lt;div class=&quot;bar&quot;&gt;&lt;i id=&quot;progress&quot;&gt;&lt;/i&gt;&lt;/div&gt;
+    &lt;div class=&quot;mid sub&quot; id=&quot;step&quot;&gt;Reproducing the failure&lt;/div&gt;
+    &lt;div class=&quot;mid access&quot;&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;9&quot;/&gt;&lt;path d=&quot;M8 12.3l2.7 2.7L16 9.7&quot;/&gt;&lt;/svg&gt;Rich accepted · Access on&lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;!-- Done: the fix is ready and the check passes --&gt;
+  &lt;section class=&quot;scene&quot; data-key=&quot;done&quot; data-name=&quot;Done&quot; data-dur=&quot;6500&quot; data-next=&quot;idle&quot; data-wait=&quot;6400&quot; data-sound=&quot;ready@0&quot;&gt;
+    &lt;div class=&quot;orb&quot; id=&quot;done-orb&quot;&gt;&lt;svg&gt;&lt;use href=&quot;#art-agent-rich&quot; width=&quot;100%&quot; height=&quot;100%&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
+    &lt;div class=&quot;badge green&quot;&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M5 12.5l4.5 4.5L19 7&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
+    &lt;div class=&quot;mid title&quot; style=&quot;top:196px&quot;&gt;Fix ready&lt;/div&gt;
+    &lt;div class=&quot;mid sub&quot; style=&quot;top:252px&quot;&gt;Docs That Run · T-17&lt;/div&gt;
+    &lt;div class=&quot;card change&quot; data-at=&quot;500&quot;&gt;
+      &lt;div class=&quot;diff&quot;&gt;&lt;span class=&quot;old&quot;&gt;message&lt;/span&gt;&lt;span class=&quot;arrow&quot;&gt;→&lt;/span&gt;&lt;span class=&quot;new&quot;&gt;text&lt;/span&gt;&lt;/div&gt;
+      &lt;div class=&quot;pass&quot;&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M5 12.5l4.5 4.5L19 7&quot;/&gt;&lt;/svg&gt;1 check passing&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;mid sub&quot; style=&quot;top:398px&quot; data-at=&quot;1100&quot;&gt;The preview is ready for Harsh.&lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;!-- No access: Rich said Not now, or Harsh stopped the run --&gt;
+  &lt;section class=&quot;scene&quot; data-key=&quot;off&quot; data-name=&quot;No access&quot; data-dur=&quot;5600&quot; data-next=&quot;idle&quot; data-wait=&quot;5500&quot; data-sound=&quot;cut@0&quot;&gt;
+    &lt;div class=&quot;orb&quot; id=&quot;off-orb&quot;&gt;&lt;svg&gt;&lt;use href=&quot;#art-agent-rich&quot; width=&quot;100%&quot; height=&quot;100%&quot;/&gt;&lt;/svg&gt;&lt;/div&gt;
+    &lt;div class=&quot;mid title&quot; style=&quot;top:236px&quot;&gt;No access&lt;/div&gt;
+    &lt;div class=&quot;mid sub&quot; style=&quot;top:294px&quot;&gt;T-17 · No active grant&lt;/div&gt;
+    &lt;div class=&quot;card saved&quot;&gt;&lt;b id=&quot;who&quot;&gt;Rich declined&lt;/b&gt;&lt;span class=&quot;sub&quot;&gt;Harsh still has the failing test&lt;/span&gt;&lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;canvas id=&quot;impact&quot; width=&quot;960&quot; height=&quot;960&quot;&gt;&lt;/canvas&gt;
+  &lt;div id=&quot;paused&quot;&gt;&lt;svg viewBox=&quot;0 0 20 20&quot;&gt;&lt;rect x=&quot;4&quot; y=&quot;3&quot; width=&quot;4&quot; height=&quot;14&quot; rx=&quot;1&quot;/&gt;&lt;rect x=&quot;12&quot; y=&quot;3&quot; width=&quot;4&quot; height=&quot;14&quot; rx=&quot;1&quot;/&gt;&lt;/svg&gt;Paused&lt;/div&gt;
+  &lt;div id=&quot;brand&quot; data-chrome&gt;&lt;svg class=&quot;ico&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;2.2&quot; fill=&quot;currentColor&quot; stroke=&quot;none&quot;/&gt;&lt;path d=&quot;M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4&quot;/&gt;&lt;/svg&gt;Relay&lt;/div&gt;
+  &lt;div id=&quot;dots&quot; aria-hidden=&quot;true&quot; data-chrome&gt;&lt;/div&gt;
+&lt;/div&gt;
+
+&lt;script&gt;
+// Screen: 480 × 480, scaled to the space available (on the Charm the scale is 1).
+const stage = document.getElementById('stage');
+function fit(){ const s = Math.min(innerWidth, innerHeight) / 480;
+  stage.style.transform = `translate(-50%,-50%) scale(${s})`; }
+addEventListener('resize', fit); fit();
+document.addEventListener('contextmenu', e =&gt; e.preventDefault());
+const $ = id =&gt; document.getElementById(id);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Theme: dark by default; ?theme=light or the simulator (postMessage) changes it.
+function setTheme(t){
+  t = t === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=&quot;color-scheme&quot;]').content = t === 'light' ? 'light only' : 'dark only';
+  report();
+}
+
+// Haptics: short pulses, silent where unsupported.
+function buzz(p){ if (!navigator.vibrate) return; try { navigator.vibrate(p); } catch (e) {} }
+
+// Sound: one master gain at 45 %, no compressor or limiter (on the Charm one made audio ignore the volume
+// buttons). The AudioContext starts on the first touch, so the autoplaying demo is silent until then.
+let ac = null, master = null;
+function audio(){
+  if (!ac) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    ac = new AC(); master = ac.createGain(); master.gain.value = 0.45; master.connect(ac.destination); }
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(f, ms, vol = 0.25, type = 'triangle'){
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + ms / 1000);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + ms / 1000 + 0.02);
+}
+const SOUNDS = {
+  arrive: () =&gt; { tone(1175, 90, .26); setTimeout(() =&gt; tone(1568, 160, .22), 90); buzz(30); },
+  haptic: () =&gt; buzz([12, 50, 12]),
+  accept: () =&gt; { tone(988, 90, .26); buzz(22); },
+  tick:   () =&gt; tone(784, 50, .14),
+  ready:  () =&gt; { tone(880, 110, .26); setTimeout(() =&gt; tone(1318, 180, .26), 110); buzz([14, 40, 14]); },
+  cut:    () =&gt; { tone(392, 120, .22); setTimeout(() =&gt; tone(294, 200, .22), 120); buzz(20); },
+};
+
+// Timeline: every scene is a pure function of its time t, so any step can be painted settled
+// (window.charm.go / state) for screenshots and for the simulator.
+const scenes = [...stage.querySelectorAll('.scene')];
+const byKey = Object.fromEntries(scenes.map((s, i) =&gt; [s.dataset.key, i]));
+const FLOW = ['idle', 'incoming', 'working', 'done'];
+FLOW.forEach(() =&gt; $('dots').appendChild(document.createElement('i')));
+const cues = scenes.map(scene =&gt; {
+  const classes = [];
+  scene.querySelectorAll('[data-at],[data-until],[data-classes]').forEach(el =&gt; {
+    if (el.dataset.at) classes.push({ el, c: 'in', a: +el.dataset.at, b: Infinity });
+    if (el.dataset.until) classes.push({ el, c: 'gone', a: +el.dataset.until, b: Infinity });
+    if (el.dataset.classes) el.dataset.classes.split(/\s+/).forEach(s =&gt; {
+      const [c, r] = s.split('@'), [a, b] = r.split('-');
+      classes.push({ el, c, a: +a, b: b ? +b : Infinity });
+    });
+  });
+  const sounds = (scene.dataset.sound || '').split(/\s+/).filter(Boolean).map(s =&gt; { const [n, a] = s.split('@'); return { n, a: +a }; });
+  return { classes, sounds, dur: +scene.dataset.dur, next: scene.dataset.next,
+    wait: scene.dataset.wait === undefined ? null : +scene.dataset.wait };
+});
+
+// The receiving side of TapHandoffEffect (Relay/TapHandoff.swift), same timings, at charm size.
+const canvas = $('impact'), cx = canvas.getContext('2d');
+cx.scale(2, 2);
+const rand = (i, k) =&gt; Math.abs((Math.sin(i * 12.9898 * k) * 43758.5453) % 1);
+function drawImpact(s){
+  cx.clearRect(0, 0, 480, 480);
+  if (s &lt;= 0 || s &gt;= 1.9 || still.matches) return;
+  const ox = 240, reach = 480 * 1.35, css = getComputedStyle(document.documentElement);
+  const blue = css.getPropertyValue('--blue').trim(), cyan = css.getPropertyValue('--cyan').trim();
+  const flash = Math.max(0, 1 - s / 0.45);                           // flash on the top edge
+  if (flash &gt; 0) {
+    const g = cx.createLinearGradient(0, 0, 0, 130);
+    g.addColorStop(0, `rgba(155,231,255,${0.95 * flash})`); g.addColorStop(1, 'rgba(155,231,255,0)');
+    cx.fillStyle = g; cx.fillRect(0, 0, 480, 130);
+    const r = cx.createRadialGradient(ox, 0, 0, ox, 0, 120);
+    r.addColorStop(0, `rgba(255,255,255,${flash})`); r.addColorStop(1, 'rgba(255,255,255,0)');
+    cx.fillStyle = r; cx.beginPath(); cx.ellipse(ox, 0, 120, 78, 0, 0, Math.PI * 2); cx.fill();
+  }
+  for (let i = 0; i &lt; 3; i++) {                                      // three shockwaves, 0.13 s apart
+    const p = (s - i * 0.13) / 1.1;
+    if (p &lt;= 0 || p &gt;= 1) continue;
+    const r = reach * (1 - Math.pow(1 - p, 3));
+    const g = cx.createLinearGradient(0, 0, 480, 480);
+    g.addColorStop(0, blue); g.addColorStop(.5, cyan); g.addColorStop(1, '#fff');
+    cx.strokeStyle = g; cx.lineWidth = (1 - p) * 8 + 1;
+    cx.beginPath(); cx.arc(ox, 0, r, 0, Math.PI * 2); cx.stroke();
+  }
+  for (let i = 0; i &lt; 44; i++) {                                     // sparks fanning down
+    const life = 0.7 + rand(i, 2.3) * 0.6, p = (s - rand(i, 1.7) * 0.12) / life;
+    if (p &lt;= 0 || p &gt;= 1) continue;
+    const ang = Math.PI * (0.08 + 0.84 * rand(i, 3.1)), d = (0.35 + rand(i, 4.7) * 0.75) * 480 * (1 - Math.pow(1 - p, 2));
+    const x = ox + Math.cos(ang) * d, y = Math.sin(ang) * d + 100 * p * p, r = (1 - p) * (1.6 + rand(i, 5.3) * 2.6);
+    cx.globalAlpha = 1 - p; cx.fillStyle = rand(i, 6.1) &lt; 0.5 ? cyan : '#fff';
+    cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2); cx.fill();
+  }
+  cx.globalAlpha = 1;
+}
+const task = $('task');
+function dropCard(s){ // the card drops in from the top on a spring (TapHandoffEffect.card, receiving)
+  if (still.matches) s = 2;
+  const p = Math.min(1, Math.max(0, (s - 0.25) / 0.75));
+  const spring = 1 - Math.pow(1 - p, 3) * Math.cos(p * Math.PI * 1.6);
+  const y = -298 * (1 - spring), k = 0.6 + 0.4 * Math.min(1, spring), glow = Math.max(0, 1 - Math.max(0, s - 1) / 0.6);
+  task.style.transform = p &gt;= 1 ? '' : `translateY(${y.toFixed(1)}px) scale(${k.toFixed(3)})`;
+  task.style.filter = p &gt;= 1 ? '' : `blur(${(8 * (1 - p) * 0.3).toFixed(2)}px)`;
+  task.style.opacity = Math.min(1, p * 3);
+  task.style.boxShadow = glow &gt; 0 ? `0 0 30px rgba(10,132,255,${(0.45 * glow).toFixed(2)})` : '';
+}
+const progress = (t, a, b) =&gt; Math.min(1, Math.max(0, (t - a) / (b - a)));
+const setText = (el, v) =&gt; { if (el.textContent !== v) el.textContent = v; };
+const STEPS = ['Reproducing the failure', 'Editing line 3', 'Rerunning the check'];
+const HOOKS = {
+  incoming: t =&gt; {
+    const s = t / 1000;
+    $('veil').style.opacity = (s &lt; 0.3 ? s / 0.3 * 0.72 : s &lt; 1 ? 0.72 : Math.max(0, 0.72 * (1 - (s - 1) / 0.4))).toFixed(3);
+    scenes[byKey.idle].classList.toggle('under', t &lt; 1300 &amp;&amp; current === byKey.incoming &amp;&amp; !frozen);
+    drawImpact(s); dropCard(s);
+  },
+  working: t =&gt; {
+    const p = progress(t, 300, 7000);
+    $('arc').style.strokeDashoffset = (477.5 * (1 - p)).toFixed(1);
+    $('progress').style.width = (p * 100).toFixed(1) + '%';
+    setText($('step'), STEPS[Math.min(2, Math.floor(p * 3))]);
+  },
+};
+
+let current = 0, start = performance.now(), last = -1, paused = false, pausedAt = 0;
+let frozen = false, autoPaused = false, auto = true, released = false, variant = 'declined';
+function paint(i, t, live){
+  for (const c of cues[i].classes) c.el.classList.toggle(c.c, t &gt;= c.a &amp;&amp; t &lt; c.b);
+  if (live) for (const s of cues[i].sounds) if (last &lt; s.a &amp;&amp; t &gt;= s.a &amp;&amp; SOUNDS[s.n]) SOUNDS[s.n]();
+  const h = HOOKS[scenes[i].dataset.key]; if (h) h(t);
+  last = t;
+}
+function show(i){
+  current = i;
+  scenes.forEach((s, k) =&gt; { s.classList.toggle('on', k === current); s.classList.remove('under'); });
+  const step = FLOW.indexOf(scenes[current].dataset.key);
+  [...$('dots').children].forEach((d, k) =&gt; d.classList.toggle('on', k === step));
+  setText($('who'), variant === 'stopped' ? 'Harsh revoked access' : 'Rich declined');
+  if (scenes[current].dataset.key !== 'incoming') drawImpact(0);
+  last = -1; released = false;
+  report();
+}
+function go(key, t = 0){
+  const i = byKey[key]; if (i === undefined) return false;
+  if (key === 'incoming' &amp;&amp; still.matches) t = Math.max(t, 1300);    // reduced motion: straight to Incoming
+  show(i); start = performance.now() - t; paint(current, t, true);
+  return true;
+}
+function pause(v){
+  if (v === paused) return;
+  paused = v;
+  if (v) pausedAt = performance.now() - start; else start = performance.now() - pausedAt;
+  stage.classList.toggle('paused', v);
+  report();
+}
+function unfreeze(){ if (!frozen) return; frozen = false; stage.classList.remove('frozen'); }
+function frame(now){
+  if (!frozen &amp;&amp; !paused) {
+    const c = cues[current];
+    let t = now - start;
+    // Without autoplay, a step that waits for a person stops there. The agent’s work never waits.
+    if (!auto &amp;&amp; !released &amp;&amp; c.wait !== null &amp;&amp; t &gt; c.wait) { t = c.wait; start = now - t; }
+    if (t &gt;= c.dur) go(c.next); else paint(current, t, true);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Actions: the same from the device (touch) and from the simulator (postMessage).
+const key = () =&gt; scenes[current].dataset.key;
+const ACTIONS = {
+  tap:     () =&gt; { if (key() !== 'idle') return false; return go('incoming'); },
+  accept:  () =&gt; {
+    if (key() !== 'incoming') return false;
+    if (performance.now() - start &lt; 4400) start = performance.now() - 4400;   // skips the rest of the effect too
+    released = true; return true;
+  },
+  decline: () =&gt; { if (key() !== 'incoming' || performance.now() - start &gt;= 4400) return false; variant = 'declined'; return go('off'); },
+  stop:    () =&gt; { if (key() !== 'working') return false; variant = 'stopped'; return go('off'); },
+  reset:   () =&gt; go('idle'),
+  next:    () =&gt; { if (key() === 'done' || key() === 'off') return go('idle'); return false; },
+};
+function act(name){
+  const f = ACTIONS[name]; if (!f) return false;
+  unfreeze(); pause(false);
+  return f();
+}
+
+// Touch: Idle = simulate the tap; Accept / Not now = their buttons; Done and No access = back. Long press = pause.
+let touch = null, holdTimer = 0;
+stage.addEventListener('pointerdown', () =&gt; {
+  audio();
+  touch = { long: false };
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() =&gt; { if (!touch) return; touch.long = true; unfreeze(); pause(!paused); buzz(20); }, 600);
+});
+stage.addEventListener('pointercancel', () =&gt; { clearTimeout(holdTimer); touch = null; });
+stage.addEventListener('pointerup', e =&gt; {
+  clearTimeout(holdTimer);
+  const t = touch; touch = null;
+  if (!t || t.long) return;
+  const b = e.target.closest('[data-action]');
+  if (b) { act(b.dataset.action); return; }
+  if (paused) { pause(false); return; }
+  act(key() === 'idle' ? 'tap' : 'next');
+});
+
+// The Charm’s round button leaves the page: pause while hidden, resume on return.
+document.addEventListener('visibilitychange', () =&gt; {
+  if (document.hidden) { if (!paused) { autoPaused = true; pause(true); } }
+  else if (autoPaused) { autoPaused = false; pause(false); }
+});
+addEventListener('pagehide', () =&gt; { if (!paused) { autoPaused = true; pause(true); } });
+
+// Paint a step settled and frozen, for screenshots. 'tap' = mid-shockwave, 'stopped' = No access after Stop.
+// Steps that wait for a person freeze at that point (Incoming shows Accept and Not now).
+function freeze(k){
+  if (k === 'stopped') { variant = 'stopped'; k = 'off'; } else if (k === 'off') variant = 'declined';
+  const t = k === 'tap' ? 520 : null; if (k === 'tap') k = 'incoming';
+  const i = byKey[k]; if (i === undefined) return false;
+  frozen = true; pause(false); stage.classList.add('frozen'); show(i);
+  const tf = t !== null ? t : cues[i].wait !== null ? cues[i].wait : cues[i].dur - 1;
+  start = performance.now() - tf;   // an action or a touch continues from here
+  paint(current, tf, false);
+  if (t !== null) scenes[byKey.idle].classList.add('under');
+  return true;
+}
+
+// The simulator talks over postMessage, which also works between file:// frames.
+function report(){
+  if (window.parent === window) return;
+  try { window.parent.postMessage({ relay: 'state', scene: key(), variant, auto, paused, frozen,
+    theme: document.documentElement.dataset.theme }, '*'); } catch (e) {}
+}
+addEventListener('message', e =&gt; {
+  const d = e.data; if (!d || d.relay !== 'cmd') return;
+  if (d.cmd === 'theme') setTheme(d.value);
+  else if (d.cmd === 'auto') { auto = !!d.value; report(); }
+  else if (d.cmd === 'show') { unfreeze(); pause(false); variant = d.value === 'stopped' ? 'stopped' : 'declined'; go(d.value === 'stopped' ? 'off' : d.value); }
+  else if (d.cmd === 'pause') { unfreeze(); pause(!paused); }
+  else act(d.cmd);
+});
+
+// For tests and screenshot checks. paginas / ir / estado are aliases a Muse Charm page checker expects.
+window.charm = {
+  get pages(){ return scenes.length; },
+  get current(){ return current; },
+  get scene(){ return key(); },
+  go: i =&gt; freeze(scenes[i] ? scenes[i].dataset.key : ''),
+  state: freeze,
+  act, setTheme,
+  auto: v =&gt; { auto = v === undefined ? !auto : !!v; report(); return auto; },
+  play: (k = 'idle') =&gt; { unfreeze(); pause(false); return go(k); },
+  get paginas(){ return scenes.length; },
+  ir: i =&gt; freeze(scenes[i] ? scenes[i].dataset.key : ''),
+  estado: freeze,
+};
+
+const q = new URLSearchParams(location.search);
+if (q.get('theme')) setTheme(q.get('theme'));
+if (q.get('auto') === '0') auto = false;
+go('idle');
+requestAnimationFrame(frame);
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+          <!-- Camera: the notch the Muse Charm community measured (x 165–315, down to y 58), lens top center. -->
+          <svg class="camera" viewBox="0 0 480 480" aria-hidden="true">
+            <path d="M165 0C198 0 194.7 58 240 58C285.3 58 282 0 315 0Z" fill="#000"/>
+            <circle cx="240" cy="25" r="12" fill="#0b0c11" stroke="#1d2131" stroke-width="2.5"/>
+            <circle cx="236" cy="21" r="3.2" fill="#3a4a72" opacity=".75"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="status" id="status" aria-live="polite">Rich’s Muse · <span>Ready</span></div>
+
+  <section class="panel" aria-label="Simulator controls">
+    <div class="row"><button class="primary" id="tap">Simulate tap</button></div>
+    <div class="row">
+      <button class="secondary" data-cmd="accept">Accept</button>
+      <button class="secondary" data-cmd="decline">Not now</button>
+      <button class="secondary" data-cmd="stop">Stop run</button>
+      <button class="secondary" data-cmd="reset">Reset</button>
+    </div>
+    <div class="screens" id="screens" aria-label="Screens">
+      <button data-show="idle">Idle</button><button data-show="incoming">Incoming</button><button data-show="working">Working</button>
+      <button data-show="done">Done</button><button data-show="off">Declined</button><button data-show="stopped">Stopped</button>
+    </div>
+    <div class="row options">
+      <label class="switch"><input type="checkbox" id="auto" checked>Auto-play</label>
+      <div class="seg" id="size" role="group" aria-label="Screen size">
+        <button data-v=".5">240 × 240</button><button data-v="1">480 × 480</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="note">Simulated device: no firmware, no network. Harsh’s tap is simulated. A real Muse Charm shows web pages at
+    480 × 480 CSS px (466 × 466 physical); this frame draws the same screen at 240 × 240.
+    Keys: <kbd>T</kbd> tap · <kbd>A</kbd> accept · <kbd>N</kbd> not now · <kbd>S</kbd> stop · <kbd>R</kbd> reset · <kbd>P</kbd> pause.</p>
+</main>
+
+<script>
+const charm = document.getElementById('charm');
+const q = new URLSearchParams(location.search);
+const send = (cmd, value) => { try { charm.contentWindow.postMessage({ relay: 'cmd', cmd, value }, '*'); } catch (e) {} };
+const load = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+// Appearance: System follows the OS; Light and Dark pin it. The charm screen gets it over postMessage.
+const prefersDark = matchMedia('(prefers-color-scheme: dark)');
+let pref = q.get('theme') || load('relay-sim-theme') || 'system';
+const resolved = () => pref === 'system' ? (prefersDark.matches ? 'dark' : 'light') : pref;
+function applyTheme(){
+  document.documentElement.dataset.theme = resolved();
+  document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === pref)));
+  send('theme', resolved());
+}
+document.getElementById('theme').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  pref = b.dataset.v; save('relay-sim-theme', pref); applyTheme();
+});
+prefersDark.addEventListener('change', () => { if (pref === 'system') applyTheme(); });
+
+// Screen size: 240 × 240 as the issue asks, or 480 × 480 (the real Charm’s page size).
+let k = q.get('size') === '480' ? '1' : q.get('size') === '240' ? '.5' : (load('relay-sim-size') || '.5');
+function applySize(){
+  document.documentElement.style.setProperty('--k', k);
+  document.querySelectorAll('#size button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === k)));
+}
+document.getElementById('size').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  k = b.dataset.v; save('relay-sim-size', k); applySize();
+});
+
+// Controls send actions to the charm screen; its state comes back over postMessage and enables what applies.
+const auto = document.getElementById('auto');
+if (q.get('auto') === '0') auto.checked = false;
+auto.addEventListener('change', () => send('auto', auto.checked));
+document.getElementById('tap').addEventListener('click', () => send('tap'));
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () => send(b.dataset.cmd)));
+document.getElementById('screens').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send('show', b.dataset.show); });
+
+const STATUS = { idle: 'Ready', incoming: 'Harsh sent you a task', working: 'Rich’s agent is checking line 3',
+  done: 'Fix ready · the preview goes to Harsh', off: 'No access' };
+let scene = 'idle', variant = 'off';
+function paintControls(){
+  document.getElementById('tap').disabled = scene !== 'idle';
+  document.querySelector('[data-cmd="accept"]').disabled = scene !== 'incoming';
+  document.querySelector('[data-cmd="decline"]').disabled = scene !== 'incoming';
+  document.querySelector('[data-cmd="stop"]').disabled = scene !== 'working';
+  const now = scene === 'off' ? variant : scene;
+  document.querySelectorAll('#screens button').forEach(b => { if (b.dataset.show === now) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+  document.getElementById('status').innerHTML = `Rich’s Muse · <span>${STATUS[scene] || ''}</span>`;
+}
+addEventListener('message', e => {
+  if (e.source !== charm.contentWindow) return;
+  const d = e.data; if (!d || d.relay !== 'state') return;
+  variant = d.variant === 'stopped' ? 'stopped' : 'off';
+  scene = d.scene; paintControls();
+});
+charm.addEventListener('load', () => { send('theme', resolved()); send('auto', auto.checked); });
+
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const cmd = { t: 'tap', ' ': 'tap', a: 'accept', n: 'decline', s: 'stop', r: 'reset', p: 'pause' }[e.key.toLowerCase()];
+  if (!cmd || (e.key === ' ' && e.target.closest('button'))) return;
+  e.preventDefault(); send(cmd);
+});
+
+if (q.get('bare') === '1') document.body.classList.add('bare');
+applyTheme(); applySize(); paintControls();
+</script>
+</body>
+</html>

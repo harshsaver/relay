@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark only">
+<link rel="icon" href="data:,">
+<title>Relay on Rich’s Muse</title>
+<style>
+/* Relay on the Muse Charm (issue #3): a task lands on Rich’s Muse after Harsh’s tap.
+   Idle → tap → Incoming → Accept → Working → Done, and Not now / Stop → No access.
+   The stage is 480 × 480 CSS px, the page size of a real Muse Charm: the issue’s 240 × 240 layout at 2×.
+   Copy, colors and art follow the native app (Relay/*.swift, Art/stick-figures).
+   Source file: charm/build.mjs inlines the art and writes dist/Relay-MuseCharm-Screen.html. */
+:root{--sans:-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","Roboto Mono","Droid Sans Mono",monospace}
+/* iOS system colors (Palette in Style.swift). Dark by default: the Charm runs in dark mode and on OLED the
+   grouped background is pure black. Light exists for the simulator. The light secondary label is a little
+   darker than iOS so it reads at 2 inches. */
+html[data-theme="dark"]{color-scheme:dark only;--bg:#000;--card:#1c1c1e;--ink:#fff;--soft:rgba(235,235,245,.62);
+  --blue:#0a84ff;--green:#30d158;--red:#ff453a;--cyan:#64d2ff;--fill:rgba(118,118,128,.28);--shadow:none}
+html[data-theme="light"]{color-scheme:light only;--bg:#f2f2f7;--card:#fff;--ink:#000;--soft:#6c6c70;
+  --blue:#007aff;--green:#34c759;--red:#ff3b30;--cyan:#32ade6;--fill:rgba(118,118,128,.14);--shadow:0 6px 18px rgba(0,0,0,.07)}
+html[data-theme="light"] .dark-only,html[data-theme="dark"] .light-only{display:none}
+
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:var(--sans);color:var(--ink)}
+#stage{position:fixed;left:50%;top:50%;width:480px;height:480px;overflow:hidden;background:var(--bg);
+  transform:translate(-50%,-50%)}
+svg use{pointer-events:none}
+
+/* Next to the camera: the brand on the left, one dot per step on the right. */
+#brand{position:absolute;left:70px;width:100px;top:28px;height:32px;z-index:5;display:flex;align-items:center;
+  justify-content:flex-end;gap:6px;font:600 22px/1 var(--sans);color:var(--ink)}
+#brand svg{width:24px;height:24px;color:var(--blue)}
+#dots{position:absolute;left:318px;top:40px;height:8px;display:flex;gap:8px;z-index:5}
+#dots i{width:8px;height:8px;border-radius:4px;background:var(--soft);opacity:.45;transition:width .25s,opacity .25s,background .25s}
+#dots i.on{width:22px;background:var(--blue);opacity:1}
+
+/* Scenes: one at a time. data-at = the millisecond of the scene at which an element appears. */
+.scene{position:absolute;inset:0;visibility:hidden;opacity:0;transition:opacity .35s,visibility 0s linear .35s}
+.scene.on,.scene.under{visibility:visible;opacity:1;transition:opacity .35s}
+[data-at]{opacity:0;transform:translateY(10px);transition:opacity .4s,transform .4s}
+[data-at].in{opacity:1;transform:none}
+[data-at]:not(.in){pointer-events:none}
+.gone{display:none!important}
+
+.mid{position:absolute;left:48px;width:384px;text-align:center}
+.title{font:700 44px/1.1 var(--sans);letter-spacing:-.02em}
+.sub{font:400 22px/1.2 var(--sans);color:var(--soft)}
+.card{position:absolute;left:48px;width:384px;box-sizing:border-box;background:var(--card);border-radius:22px;box-shadow:var(--shadow)}
+.orb{position:absolute}
+.orb svg{display:block;width:100%;height:100%}
+.ico{display:block;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* Idle */
+#idle-orb{left:156px;top:84px;width:168px;height:168px}
+.pulse{position:absolute;left:156px;top:84px;width:168px;height:168px;border-radius:50%;
+  box-shadow:0 0 0 3px var(--blue);opacity:0;animation:pulse 2.6s ease-out infinite}
+.pulse.late{animation-delay:1.3s}
+@keyframes pulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.32);opacity:0}}
+.ready{top:330px;height:32px;display:flex;align-items:center;justify-content:center;gap:10px;font:600 26px/1 var(--sans)}
+.ready b{width:12px;height:12px;border-radius:6px;background:var(--green)}
+
+/* Incoming: the tap effect (dim, edge flash, shockwaves, sparks) and the card dropping in */
+#veil{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+#impact{position:absolute;left:0;top:0;width:480px;height:480px;pointer-events:none;z-index:3}
+#figure{position:absolute;left:210px;top:66px;width:60px;height:96px}
+#figure svg{width:100%;height:100%;display:block}
+.badge{position:absolute;left:254px;top:132px;width:34px;height:34px;border-radius:17px;background:var(--blue);
+  color:#fff;display:grid;place-items:center;box-shadow:0 0 0 4px var(--bg)}
+.badge svg{width:20px;height:20px;stroke-width:3}
+#task{top:248px;height:100px;padding:10px 14px;display:flex;align-items:center;gap:12px;z-index:4;will-change:transform,opacity}
+.doc{flex:0 0 52px;width:52px;height:52px;border-radius:16px;background:var(--blue);display:grid;place-items:center;color:#fff}
+.doc svg{width:28px;height:28px;stroke-width:2.4}
+.task-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.task-text b{font:600 24px/28px var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-text span{font:400 22px/26px var(--sans);color:var(--soft);white-space:nowrap}
+.task-text .fail{color:var(--red);display:flex;align-items:center;gap:6px}
+.task-text .fail svg{width:18px;height:18px;stroke-width:3}
+.btn{position:absolute;top:360px;height:72px;border:0;border-radius:36px;font:600 26px/1 var(--sans);
+  display:flex;align-items:center;justify-content:center;gap:8px;transition:opacity .4s,transform .15s,background .25s,color .25s}
+.btn span{display:inline-flex;align-items:center;gap:8px}
+.btn svg{width:26px;height:26px;stroke-width:3}
+#notnow{left:48px;width:136px;background:var(--fill);color:var(--blue)}
+#accept{left:196px;width:236px;background:var(--blue);color:#fff;font-size:28px}
+.btn.press,.btn:active{transform:scale(.95)}
+#accept.accepted{background:var(--green)}
+
+/* Working */
+#work-orb{left:176px;top:84px;width:128px;height:128px}
+#ring{position:absolute;left:160px;top:68px;width:160px;height:160px;transform:rotate(-90deg)}
+#ring circle{fill:none;stroke-width:6}
+#ring .track{stroke:var(--fill)}
+#ring .fill{stroke:var(--blue);stroke-linecap:round;stroke-dasharray:477.5;stroke-dashoffset:477.5}
+.working{top:240px;font:700 30px/36px var(--sans);letter-spacing:-.01em}
+.bar{position:absolute;left:72px;width:336px;top:328px;height:10px;border-radius:5px;background:var(--fill);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:5px;background:var(--blue)}
+#step{top:350px}
+.access{top:390px;height:30px;display:flex;align-items:center;justify-content:center;gap:8px;font:500 22px/1 var(--sans)}
+.access svg{width:24px;height:24px;color:var(--green)}
+
+/* Done */
+#done-orb{left:184px;top:72px;width:112px;height:112px}
+.badge.green{left:264px;top:150px;width:38px;height:38px;border-radius:19px;background:var(--green)}
+.change{top:292px;height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.change .diff{font:500 28px/1 var(--mono);display:flex;align-items:center;gap:14px}
+.change .old{color:var(--red);text-decoration:line-through;text-decoration-thickness:2px}
+.change .new{color:var(--green)}
+.change .arrow{color:var(--soft);font-family:var(--sans)}
+.change .pass{display:flex;align-items:center;gap:8px;font:600 22px/1 var(--sans);color:var(--green)}
+.change .pass svg{width:22px;height:22px;stroke-width:3}
+
+/* No access */
+#off-orb{left:168px;top:76px;width:144px;height:144px;filter:saturate(0);opacity:.6}
+.saved{top:340px;height:80px;padding:0 16px;display:flex;flex-direction:column;justify-content:center;gap:4px;text-align:center}
+.saved b{font:600 24px/1.15 var(--sans)}
+
+/* Pause (long press) */
+#paused{position:absolute;left:150px;width:180px;top:212px;height:56px;border-radius:28px;background:var(--card);
+  box-shadow:0 0 0 2px var(--soft);display:none;align-items:center;justify-content:center;gap:10px;font:600 24px/1 var(--sans);z-index:8}
+#paused svg{width:20px;height:20px;fill:var(--ink)}
+#stage.paused #paused{display:flex}
+#stage.paused .scene.on{opacity:.35}
+#stage.paused *,#stage.frozen *{animation-play-state:paused!important}
+#stage.frozen *{transition:none!important}
+@media (prefers-reduced-motion:reduce){#stage *{transition:none!important;animation:none!important}#impact{display:none}}
+</style>
+</head>
+<body>
+<!-- Art from Art/stick-figures, inlined once as symbols. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>{{symbols}}</defs></svg>
+
+<div id="stage">
+
+  <!-- Idle: Rich’s Muse, waiting -->
+  <section class="scene" data-key="idle" data-name="Idle" data-dur="4200" data-next="incoming" data-wait="900">
+    <i class="pulse"></i><i class="pulse late"></i>
+    <div class="orb" id="idle-orb"><svg><use href="#art-agent-rich" width="100%" height="100%"/></svg></div>
+    <div class="mid title" style="top:268px">Rich’s Muse</div>
+    <div class="mid ready"><b></b>Ready</div>
+    <div class="mid sub" style="top:392px" data-at="600">Tap to simulate a handoff</div>
+  </section>
+
+  <!-- Incoming: Harsh touched his iPhone to Rich’s Muse -->
+  <section class="scene" data-key="incoming" data-name="Incoming" data-dur="5400" data-next="working" data-wait="4300"
+           data-sound="arrive@0 haptic@1050 accept@4400">
+    <div id="veil"></div>
+    <div id="figure" data-at="1300">
+      <svg><use class="light-only" href="#art-harsh-wave" width="100%" height="100%"/><use class="dark-only" href="#art-harsh-wave-dark" width="100%" height="100%"/></svg>
+    </div>
+    <div class="badge" data-at="1300"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v13M6 12l6 6 6-6"/></svg></div>
+    <div class="mid title" style="top:170px;font-size:32px" data-at="1300">Harsh sent you a task</div>
+    <div class="mid sub" style="top:212px;white-space:nowrap" data-at="1300">Nothing happens until you say yes.</div>
+    <div class="card" id="task">
+      <span class="doc"><svg class="ico" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg></span>
+      <span class="task-text"><b>Fix the docs example</b><span>T-17 · send.ts</span>
+        <span class="fail"><svg class="ico" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>1 failing check</span></span>
+    </div>
+    <button class="btn" id="notnow" data-action="decline" data-at="1300">Not now</button>
+    <button class="btn" id="accept" data-action="accept" data-at="1300" data-classes="press@4400-4650 accepted@4650">
+      <span data-until="4650">Accept</span>
+      <span class="gone" data-classes="gone@0-4650"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>Accepted</span>
+    </button>
+  </section>
+
+  <!-- Working: Rich’s agent fixes line 3 -->
+  <section class="scene" data-key="working" data-name="Working" data-dur="7600" data-next="done" data-sound="tick@2400 tick@4800">
+    <svg id="ring" viewBox="0 0 160 160"><circle class="track" cx="80" cy="80" r="76"/><circle class="fill" id="arc" cx="80" cy="80" r="76"/></svg>
+    <div class="orb" id="work-orb"><svg><use href="#art-agent-rich" width="100%" height="100%"/></svg></div>
+    <div class="mid working">Rich’s agent is<br>checking line 3</div>
+    <div class="bar"><i id="progress"></i></div>
+    <div class="mid sub" id="step">Reproducing the failure</div>
+    <div class="mid access"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.7 2.7L16 9.7"/></svg>Rich accepted · Access on</div>
+  </section>
+
+  <!-- Done: the fix is ready and the check passes -->
+  <section class="scene" data-key="done" data-name="Done" data-dur="6500" data-next="idle" data-wait="6400" data-sound="ready@0">
+    <div class="orb" id="done-orb"><svg><use href="#art-agent-rich" width="100%" height="100%"/></svg></div>
+    <div class="badge green"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>
+    <div class="mid title" style="top:196px">Fix ready</div>
+    <div class="mid sub" style="top:252px">Docs That Run · T-17</div>
+    <div class="card change" data-at="500">
+      <div class="diff"><span class="old">message</span><span class="arrow">→</span><span class="new">text</span></div>
+      <div class="pass"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>1 check passing</div>
+    </div>
+    <div class="mid sub" style="top:398px" data-at="1100">The preview is ready for Harsh.</div>
+  </section>
+
+  <!-- No access: Rich said Not now, or Harsh stopped the run -->
+  <section class="scene" data-key="off" data-name="No access" data-dur="5600" data-next="idle" data-wait="5500" data-sound="cut@0">
+    <div class="orb" id="off-orb"><svg><use href="#art-agent-rich" width="100%" height="100%"/></svg></div>
+    <div class="mid title" style="top:236px">No access</div>
+    <div class="mid sub" style="top:294px">T-17 · No active grant</div>
+    <div class="card saved"><b id="who">Rich declined</b><span class="sub">Harsh still has the failing test</span></div>
+  </section>
+
+  <canvas id="impact" width="960" height="960"></canvas>
+  <div id="paused"><svg viewBox="0 0 20 20"><rect x="4" y="3" width="4" height="14" rx="1"/><rect x="12" y="3" width="4" height="14" rx="1"/></svg>Paused</div>
+  <div id="brand" data-chrome><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4"/></svg>Relay</div>
+  <div id="dots" aria-hidden="true" data-chrome></div>
+</div>
+
+<script>
+// Screen: 480 × 480, scaled to the space available (on the Charm the scale is 1).
+const stage = document.getElementById('stage');
+function fit(){ const s = Math.min(innerWidth, innerHeight) / 480;
+  stage.style.transform = `translate(-50%,-50%) scale(${s})`; }
+addEventListener('resize', fit); fit();
+document.addEventListener('contextmenu', e => e.preventDefault());
+const $ = id => document.getElementById(id);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Theme: dark by default; ?theme=light or the simulator (postMessage) changes it.
+function setTheme(t){
+  t = t === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="color-scheme"]').content = t === 'light' ? 'light only' : 'dark only';
+  report();
+}
+
+// Haptics: short pulses, silent where unsupported.
+function buzz(p){ if (!navigator.vibrate) return; try { navigator.vibrate(p); } catch (e) {} }
+
+// Sound: one master gain at 45 %, no compressor or limiter (on the Charm one made audio ignore the volume
+// buttons). The AudioContext starts on the first touch, so the autoplaying demo is silent until then.
+let ac = null, master = null;
+function audio(){
+  if (!ac) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    ac = new AC(); master = ac.createGain(); master.gain.value = 0.45; master.connect(ac.destination); }
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(f, ms, vol = 0.25, type = 'triangle'){
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + ms / 1000);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + ms / 1000 + 0.02);
+}
+const SOUNDS = {
+  arrive: () => { tone(1175, 90, .26); setTimeout(() => tone(1568, 160, .22), 90); buzz(30); },
+  haptic: () => buzz([12, 50, 12]),
+  accept: () => { tone(988, 90, .26); buzz(22); },
+  tick:   () => tone(784, 50, .14),
+  ready:  () => { tone(880, 110, .26); setTimeout(() => tone(1318, 180, .26), 110); buzz([14, 40, 14]); },
+  cut:    () => { tone(392, 120, .22); setTimeout(() => tone(294, 200, .22), 120); buzz(20); },
+};
+
+// Timeline: every scene is a pure function of its time t, so any step can be painted settled
+// (window.charm.go / state) for screenshots and for the simulator.
+const scenes = [...stage.querySelectorAll('.scene')];
+const byKey = Object.fromEntries(scenes.map((s, i) => [s.dataset.key, i]));
+const FLOW = ['idle', 'incoming', 'working', 'done'];
+FLOW.forEach(() => $('dots').appendChild(document.createElement('i')));
+const cues = scenes.map(scene => {
+  const classes = [];
+  scene.querySelectorAll('[data-at],[data-until],[data-classes]').forEach(el => {
+    if (el.dataset.at) classes.push({ el, c: 'in', a: +el.dataset.at, b: Infinity });
+    if (el.dataset.until) classes.push({ el, c: 'gone', a: +el.dataset.until, b: Infinity });
+    if (el.dataset.classes) el.dataset.classes.split(/\s+/).forEach(s => {
+      const [c, r] = s.split('@'), [a, b] = r.split('-');
+      classes.push({ el, c, a: +a, b: b ? +b : Infinity });
+    });
+  });
+  const sounds = (scene.dataset.sound || '').split(/\s+/).filter(Boolean).map(s => { const [n, a] = s.split('@'); return { n, a: +a }; });
+  return { classes, sounds, dur: +scene.dataset.dur, next: scene.dataset.next,
+    wait: scene.dataset.wait === undefined ? null : +scene.dataset.wait };
+});
+
+// The receiving side of TapHandoffEffect (Relay/TapHandoff.swift), same timings, at charm size.
+const canvas = $('impact'), cx = canvas.getContext('2d');
+cx.scale(2, 2);
+const rand = (i, k) => Math.abs((Math.sin(i * 12.9898 * k) * 43758.5453) % 1);
+function drawImpact(s){
+  cx.clearRect(0, 0, 480, 480);
+  if (s <= 0 || s >= 1.9 || still.matches) return;
+  const ox = 240, reach = 480 * 1.35, css = getComputedStyle(document.documentElement);
+  const blue = css.getPropertyValue('--blue').trim(), cyan = css.getPropertyValue('--cyan').trim();
+  const flash = Math.max(0, 1 - s / 0.45);                           // flash on the top edge
+  if (flash > 0) {
+    const g = cx.createLinearGradient(0, 0, 0, 130);
+    g.addColorStop(0, `rgba(155,231,255,${0.95 * flash})`); g.addColorStop(1, 'rgba(155,231,255,0)');
+    cx.fillStyle = g; cx.fillRect(0, 0, 480, 130);
+    const r = cx.createRadialGradient(ox, 0, 0, ox, 0, 120);
+    r.addColorStop(0, `rgba(255,255,255,${flash})`); r.addColorStop(1, 'rgba(255,255,255,0)');
+    cx.fillStyle = r; cx.beginPath(); cx.ellipse(ox, 0, 120, 78, 0, 0, Math.PI * 2); cx.fill();
+  }
+  for (let i = 0; i < 3; i++) {                                      // three shockwaves, 0.13 s apart
+    const p = (s - i * 0.13) / 1.1;
+    if (p <= 0 || p >= 1) continue;
+    const r = reach * (1 - Math.pow(1 - p, 3));
+    const g = cx.createLinearGradient(0, 0, 480, 480);
+    g.addColorStop(0, blue); g.addColorStop(.5, cyan); g.addColorStop(1, '#fff');
+    cx.strokeStyle = g; cx.lineWidth = (1 - p) * 8 + 1;
+    cx.beginPath(); cx.arc(ox, 0, r, 0, Math.PI * 2); cx.stroke();
+  }
+  for (let i = 0; i < 44; i++) {                                     // sparks fanning down
+    const life = 0.7 + rand(i, 2.3) * 0.6, p = (s - rand(i, 1.7) * 0.12) / life;
+    if (p <= 0 || p >= 1) continue;
+    const ang = Math.PI * (0.08 + 0.84 * rand(i, 3.1)), d = (0.35 + rand(i, 4.7) * 0.75) * 480 * (1 - Math.pow(1 - p, 2));
+    const x = ox + Math.cos(ang) * d, y = Math.sin(ang) * d + 100 * p * p, r = (1 - p) * (1.6 + rand(i, 5.3) * 2.6);
+    cx.globalAlpha = 1 - p; cx.fillStyle = rand(i, 6.1) < 0.5 ? cyan : '#fff';
+    cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2); cx.fill();
+  }
+  cx.globalAlpha = 1;
+}
+const task = $('task');
+function dropCard(s){ // the card drops in from the top on a spring (TapHandoffEffect.card, receiving)
+  if (still.matches) s = 2;
+  const p = Math.min(1, Math.max(0, (s - 0.25) / 0.75));
+  const spring = 1 - Math.pow(1 - p, 3) * Math.cos(p * Math.PI * 1.6);
+  const y = -298 * (1 - spring), k = 0.6 + 0.4 * Math.min(1, spring), glow = Math.max(0, 1 - Math.max(0, s - 1) / 0.6);
+  task.style.transform = p >= 1 ? '' : `translateY(${y.toFixed(1)}px) scale(${k.toFixed(3)})`;
+  task.style.filter = p >= 1 ? '' : `blur(${(8 * (1 - p) * 0.3).toFixed(2)}px)`;
+  task.style.opacity = Math.min(1, p * 3);
+  task.style.boxShadow = glow > 0 ? `0 0 30px rgba(10,132,255,${(0.45 * glow).toFixed(2)})` : '';
+}
+const progress = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+const STEPS = ['Reproducing the failure', 'Editing line 3', 'Rerunning the check'];
+const HOOKS = {
+  incoming: t => {
+    const s = t / 1000;
+    $('veil').style.opacity = (s < 0.3 ? s / 0.3 * 0.72 : s < 1 ? 0.72 : Math.max(0, 0.72 * (1 - (s - 1) / 0.4))).toFixed(3);
+    scenes[byKey.idle].classList.toggle('under', t < 1300 && current === byKey.incoming && !frozen);
+    drawImpact(s); dropCard(s);
+  },
+  working: t => {
+    const p = progress(t, 300, 7000);
+    $('arc').style.strokeDashoffset = (477.5 * (1 - p)).toFixed(1);
+    $('progress').style.width = (p * 100).toFixed(1) + '%';
+    setText($('step'), STEPS[Math.min(2, Math.floor(p * 3))]);
+  },
+};
+
+let current = 0, start = performance.now(), last = -1, paused = false, pausedAt = 0;
+let frozen = false, autoPaused = false, auto = true, released = false, variant = 'declined';
+function paint(i, t, live){
+  for (const c of cues[i].classes) c.el.classList.toggle(c.c, t >= c.a && t < c.b);
+  if (live) for (const s of cues[i].sounds) if (last < s.a && t >= s.a && SOUNDS[s.n]) SOUNDS[s.n]();
+  const h = HOOKS[scenes[i].dataset.key]; if (h) h(t);
+  last = t;
+}
+function show(i){
+  current = i;
+  scenes.forEach((s, k) => { s.classList.toggle('on', k === current); s.classList.remove('under'); });
+  const step = FLOW.indexOf(scenes[current].dataset.key);
+  [...$('dots').children].forEach((d, k) => d.classList.toggle('on', k === step));
+  setText($('who'), variant === 'stopped' ? 'Harsh revoked access' : 'Rich declined');
+  if (scenes[current].dataset.key !== 'incoming') drawImpact(0);
+  last = -1; released = false;
+  report();
+}
+function go(key, t = 0){
+  const i = byKey[key]; if (i === undefined) return false;
+  if (key === 'incoming' && still.matches) t = Math.max(t, 1300);    // reduced motion: straight to Incoming
+  show(i); start = performance.now() - t; paint(current, t, true);
+  return true;
+}
+function pause(v){
+  if (v === paused) return;
+  paused = v;
+  if (v) pausedAt = performance.now() - start; else start = performance.now() - pausedAt;
+  stage.classList.toggle('paused', v);
+  report();
+}
+function unfreeze(){ if (!frozen) return; frozen = false; stage.classList.remove('frozen'); }
+function frame(now){
+  if (!frozen && !paused) {
+    const c = cues[current];
+    let t = now - start;
+    // Without autoplay, a step that waits for a person stops there. The agent’s work never waits.
+    if (!auto && !released && c.wait !== null && t > c.wait) { t = c.wait; start = now - t; }
+    if (t >= c.dur) go(c.next); else paint(current, t, true);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Actions: the same from the device (touch) and from the simulator (postMessage).
+const key = () => scenes[current].dataset.key;
+const ACTIONS = {
+  tap:     () => { if (key() !== 'idle') return false; return go('incoming'); },
+  accept:  () => {
+    if (key() !== 'incoming') return false;
+    if (performance.now() - start < 4400) start = performance.now() - 4400;   // skips the rest of the effect too
+    released = true; return true;
+  },
+  decline: () => { if (key() !== 'incoming' || performance.now() - start >= 4400) return false; variant = 'declined'; return go('off'); },
+  stop:    () => { if (key() !== 'working') return false; variant = 'stopped'; return go('off'); },
+  reset:   () => go('idle'),
+  next:    () => { if (key() === 'done' || key() === 'off') return go('idle'); return false; },
+};
+function act(name){
+  const f = ACTIONS[name]; if (!f) return false;
+  unfreeze(); pause(false);
+  return f();
+}
+
+// Touch: Idle = simulate the tap; Accept / Not now = their buttons; Done and No access = back. Long press = pause.
+let touch = null, holdTimer = 0;
+stage.addEventListener('pointerdown', () => {
+  audio();
+  touch = { long: false };
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => { if (!touch) return; touch.long = true; unfreeze(); pause(!paused); buzz(20); }, 600);
+});
+stage.addEventListener('pointercancel', () => { clearTimeout(holdTimer); touch = null; });
+stage.addEventListener('pointerup', e => {
+  clearTimeout(holdTimer);
+  const t = touch; touch = null;
+  if (!t || t.long) return;
+  const b = e.target.closest('[data-action]');
+  if (b) { act(b.dataset.action); return; }
+  if (paused) { pause(false); return; }
+  act(key() === 'idle' ? 'tap' : 'next');
+});
+
+// The Charm’s round button leaves the page: pause while hidden, resume on return.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (!paused) { autoPaused = true; pause(true); } }
+  else if (autoPaused) { autoPaused = false; pause(false); }
+});
+addEventListener('pagehide', () => { if (!paused) { autoPaused = true; pause(true); } });
+
+// Paint a step settled and frozen, for screenshots. 'tap' = mid-shockwave, 'stopped' = No access after Stop.
+// Steps that wait for a person freeze at that point (Incoming shows Accept and Not now).
+function freeze(k){
+  if (k === 'stopped') { variant = 'stopped'; k = 'off'; } else if (k === 'off') variant = 'declined';
+  const t = k === 'tap' ? 520 : null; if (k === 'tap') k = 'incoming';
+  const i = byKey[k]; if (i === undefined) return false;
+  frozen = true; pause(false); stage.classList.add('frozen'); show(i);
+  const tf = t !== null ? t : cues[i].wait !== null ? cues[i].wait : cues[i].dur - 1;
+  start = performance.now() - tf;   // an action or a touch continues from here
+  paint(current, tf, false);
+  if (t !== null) scenes[byKey.idle].classList.add('under');
+  return true;
+}
+
+// The simulator talks over postMessage, which also works between file:// frames.
+function report(){
+  if (window.parent === window) return;
+  try { window.parent.postMessage({ relay: 'state', scene: key(), variant, auto, paused, frozen,
+    theme: document.documentElement.dataset.theme }, '*'); } catch (e) {}
+}
+addEventListener('message', e => {
+  const d = e.data; if (!d || d.relay !== 'cmd') return;
+  if (d.cmd === 'theme') setTheme(d.value);
+  else if (d.cmd === 'auto') { auto = !!d.value; report(); }
+  else if (d.cmd === 'show') { unfreeze(); pause(false); variant = d.value === 'stopped' ? 'stopped' : 'declined'; go(d.value === 'stopped' ? 'off' : d.value); }
+  else if (d.cmd === 'pause') { unfreeze(); pause(!paused); }
+  else act(d.cmd);
+});
+
+// For tests and screenshot checks. paginas / ir / estado are aliases a Muse Charm page checker expects.
+window.charm = {
+  get pages(){ return scenes.length; },
+  get current(){ return current; },
+  get scene(){ return key(); },
+  go: i => freeze(scenes[i] ? scenes[i].dataset.key : ''),
+  state: freeze,
+  act, setTheme,
+  auto: v => { auto = v === undefined ? !auto : !!v; report(); return auto; },
+  play: (k = 'idle') => { unfreeze(); pause(false); return go(k); },
+  get paginas(){ return scenes.length; },
+  ir: i => freeze(scenes[i] ? scenes[i].dataset.key : ''),
+  estado: freeze,
+};
+
+const q = new URLSearchParams(location.search);
+if (q.get('theme')) setTheme(q.get('theme'));
+if (q.get('auto') === '0') auto = false;
+go('idle');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
