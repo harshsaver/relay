@@ -32,7 +32,14 @@ final class TapLink: NSObject {
         let step: String
     }
 
-    private(set) var peerName: String?
+    /// The phone Multipeer is actually connected to, if any.
+    private(set) var linkedName: String?
+    /// Stage mode: always show the other demo phone as nearby, and let a bump on this phone fire the
+    /// handoff by itself. A real connection still syncs both phones when there is one.
+    var stage = false
+    /// True while the nearby banner is on screen; stage mode only fires from a bump then.
+    var armed = false
+    var peerName: String? { linkedName ?? (stage ? "\(owner == "Rich" ? "Harsh" : "Rich")’s iPhone" : nil) }
     private(set) var event: Event?
     /// Set when a tap handoff happens; cleared when either phone starts over.
     private(set) var activeRole: Role?
@@ -102,7 +109,7 @@ final class TapLink: NSObject {
         (me, session, advertiser, browser) = (nil, nil, nil, nil)
         discovered = [:]
         invitedAt = [:]
-        peerName = nil
+        linkedName = nil
     }
 
     private func restart() { stop(); start() }
@@ -113,7 +120,7 @@ final class TapLink: NSObject {
         guard let session, !session.connectedPeers.isEmpty,
               session.connectedPeers.allSatisfy({ $0.displayName == peer.displayName && $0 != peer }) else { return }
         tapLog("stale connection to \(peer.displayName), resetting")
-        peerName = nil
+        linkedName = nil
         replaceSession()
     }
 
@@ -161,7 +168,7 @@ final class TapLink: NSObject {
     func forceTap() {
         guard peerName != nil else { return }
         send(["type": "force"])
-        fire()
+        fire(local: true)
     }
 
     // MARK: Motion
@@ -177,18 +184,23 @@ final class TapLink: NSObject {
             if let last = self.lastLocalBump, now.timeIntervalSince(last) < 0.8 { return }
             self.lastLocalBump = now
             self.send(["type": "bump"])
+            if self.stage && self.armed { self.fire(local: true); return }
             if let peer = self.lastPeerBump, abs(now.timeIntervalSince(peer)) < self.window { self.fire() }
         }
     }
 
     // MARK: Matching
 
-    private func fire() {
+    private func fire(local: Bool = false) {
         guard event == nil, let peer = peerName else { return }
         lastLocalBump = nil
         lastPeerBump = nil
         let sending: Bool
-        if holding != peerHolding { sending = holding }
+        if linkedName == nil {
+            // Stage mode without a link: this phone decides alone. Holding a task means sending.
+            sending = holding
+            if !sending { (peerTitle, peerDocs) = ("Fix the docs example", true) }
+        } else if holding != peerHolding { sending = holding }
         else { sending = token < peerToken } // tie-break, same answer on both phones
         let person = peer.components(separatedBy: "’").first ?? peer
         activeRole = sending ? .sending : .receiving
@@ -236,10 +248,10 @@ extension TapLink: MCSessionDelegate {
             switch state {
             case .connected:
                 self.invitedAt[peerID] = nil
-                self.peerName = peerID.displayName
+                self.linkedName = peerID.displayName
                 self.sendState()
             case .notConnected:
-                if self.peerName == peerID.displayName { self.peerName = nil }
+                if self.linkedName == peerID.displayName { self.linkedName = nil }
                 self.invitedAt[peerID] = nil
                 // A Multipeer session that lost its peer often refuses to reconnect: swap in a fresh one,
                 // then re-invite. Never stop/start browsing here (that crashed CFNetwork).

@@ -19,8 +19,34 @@ struct AgentProfile: Hashable, Sendable {
     let ownerFullName: String
     /// What the agent runs on, e.g. "Factory Droid".
     let runtime: String
+    /// The Factory Environment the agent's Droid starts from, when it is a Factory Droid.
+    var environment: FactoryEnvironment? = nil
     /// What first-time users see: "Rich’s agent".
     var name: String { "\(owner)’s agent" }
+}
+
+/// A Factory Environment: a saved development environment (repositories plus setup commands) that
+/// Factory builds into a snapshot. Each Droid session starts its own instance from the last
+/// successful build, so work in one instance never changes the baseline or another Droid's files.
+struct FactoryEnvironment: Hashable, Sendable {
+    let name: String
+    let repository: String
+    let setup: String
+    /// Build status in Factory. Only a Ready Environment can launch a session.
+    let status: String
+    /// `droid exec` autonomy for the fix. Low allows project file edits only: no installs, no git writes, no deploys.
+    let autonomy: String
+    /// Toolchain the setup installs, and when the active build last succeeded.
+    var tools: String = ""
+    var lastBuild: String = ""
+}
+
+/// One step of the handoff's plan on Vercel Board. Each step is a Board task, claimed by the named
+/// worker profile; review needs fix, approval needs review, and approval is held for the owner.
+struct BoardStep: Hashable, Sendable {
+    let key: String
+    let profile: String
+    let summary: String
 }
 
 /// A device nearby that is sharing an agent.
@@ -47,6 +73,20 @@ struct RelayTask: Hashable, Sendable {
     /// Where the task came from, e.g. "Docs That Run" or "Vercel Board".
     let source: String
     let files: [TaskFile]
+    /// What the agent may do, as the recipient sees it before accepting.
+    var scope: String = ""
+    /// The Vercel Board channel the plan is posted in, and its tasks in order.
+    var channel: String = "relay"
+    var plan: [BoardStep] = RelayTask.boardPlan
+}
+
+extension RelayTask {
+    /// Mirrors examples/board-plan.json, which the Relay API posts to Vercel Board.
+    static let boardPlan = [
+        BoardStep(key: "fix", profile: "relay-fix", summary: "Fix on a fresh copy"),
+        BoardStep(key: "review", profile: "relay-review", summary: "Independent review"),
+        BoardStep(key: "approve", profile: "relay-approval", summary: "Owner approves"),
+    ]
 }
 
 /// Outcome of running a task’s checks.
@@ -90,7 +130,12 @@ protocol RelayBackend: Sendable {
 struct DemoBackend: RelayBackend {
     var latency: Duration = .milliseconds(700)
 
-    static let richAgent = AgentProfile(id: "agent-rich", owner: "Rich", ownerFullName: "Rich Lira", runtime: "Factory Droid")
+    /// Sample Environment for the demo. The live Relay API runs `droid exec --auto low` in a fresh Vercel Sandbox instead.
+    static let docsEnvironment = FactoryEnvironment(name: "messenger-docs", repository: "acme/messenger-docs",
+                                                    setup: "npm ci", status: "Ready", autonomy: "Low · edits files only",
+                                                    tools: "Node 22 · npm", lastBuild: "2 hours ago")
+    static let richAgent = AgentProfile(id: "agent-rich", owner: "Rich", ownerFullName: "Rich Lira", runtime: "Factory Droid",
+                                        environment: docsEnvironment)
     static let harshAgent = AgentProfile(id: "agent-harsh", owner: "Harsh", ownerFullName: "Harsh", runtime: "Coding agent")
     static let jeffAgent = AgentProfile(id: "agent-jeff", owner: "Jeff", ownerFullName: "Jeff", runtime: "Coding agent")
 
@@ -111,12 +156,12 @@ struct DemoBackend: RelayBackend {
             TaskFile(name: "send.ts", role: "Line 3", contents: "const client = new Messenger()\n\nawait client.send({ message: \"Hello\" })"),
             TaskFile(name: "failure.txt", role: "SDK v2.4.0", contents: "Unknown field “message”. SDK v2.4.0 requires “text”."),
             TaskFile(name: "send.test.ts", role: "Check", contents: "assert.equal(captured.text, \"Hello\")"),
-        ])
+        ], scope: "Edit send.ts, line 3 only · No production · 10 min")
         : RelayTask(id: "T-17", title: "Fix team sign-up", source: "Vercel Board", files: [
             TaskFile(name: "team-limit.test.ts", role: "Test", contents: "assert(canJoin(3) && !canJoin(4))"),
             TaskFile(name: "signup.patch", role: "Changes", contents: "const canJoin = members => members <= 4"),
             TaskFile(name: "brief.md", role: "Next step", contents: "Keep the fourth spot available and block the fifth."),
-        ])
+        ], scope: "Edit sign-up code and tests · No production · 10 min")
     }
 
     func runChecks(for task: RelayTask, on device: NearbyDevice, banner: Bool) async throws -> CheckReport {

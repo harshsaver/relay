@@ -7,6 +7,7 @@ struct HandoffView: View {
     @State private var orbFrame = CGRect.zero
     @State private var translation = CGSize.zero
     @State private var hovering = false
+    @State private var showingEnvironment = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.tapPeer) private var tapPeer
     private var page: RelayPage { session.page }
@@ -37,6 +38,13 @@ struct HandoffView: View {
         .padding(.horizontal, 20)
         .padding(.bottom, 14)
         .sensoryFeedback(.impact(weight: .medium), trigger: hovering)
+        .sheet(isPresented: $showingEnvironment) {
+            if let env = session.agent.environment {
+                EnvironmentSheet(environment: env, agent: session.agent, task: session.task)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
         .sheet(isPresented: $sharing) {
             if let exportURL { ActivitySheet(url: exportURL) }
         }
@@ -52,6 +60,12 @@ struct HandoffView: View {
                     .font(.body).foregroundStyle(Palette.soft).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 ProgressView().padding(.top, 8)
+            }
+            // Stage backup: long-press the waiting screen if the other phone's "accepted" never arrives.
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 0.8) {
+                let docs = session.docs
+                Task { await session.jumpNow(.track, docs: docs) }
             }
             Spacer(minLength: 0)
         } else {
@@ -79,6 +93,16 @@ struct HandoffView: View {
                 detail("person.fill", "Belongs to", session.agent.ownerFullName)
                 rule
                 detail(session.selected.kind == .tablet ? "square" : session.selected.kind == .phone ? "iphone" : "laptopcomputer", "Lives on", session.device)
+                rule
+                detail("cpu", "Runs as", session.agent.runtime)
+                if let env = session.agent.environment {
+                    rule
+                    Button { showingEnvironment = true } label: {
+                        detail("square.stack.3d.up", "Factory Environment", "\(env.name) · \(env.status) ›", color: Palette.blue)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows the Environment's details")
+                }
                 rule
                 detail("eye", "Sees your files", "Only after \(owner) says yes")
                 rule
@@ -114,6 +138,19 @@ struct HandoffView: View {
                 Text(session.name).font(.title3.bold())
                 Text(docs ? "\(agentName) can edit a copy of send.ts and rerun the check. Nothing is published." : "\(agentName) can edit a copy, run tests and return a preview. Only Harsh can ship.")
                     .font(.subheadline).foregroundStyle(Palette.soft).fixedSize(horizontal: false, vertical: true)
+                if !session.task.scope.isEmpty {
+                    rule
+                    detail("scope", "Allowed", session.task.scope)
+                }
+                if let env = session.agent.environment {
+                    rule
+                    Button { showingEnvironment = true } label: {
+                        detail("square.stack.3d.up", "Runs in", "\(env.name) ›", color: Palette.blue)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows the Factory Environment's details")
+                    detail("slider.horizontal.3", "Droid autonomy", env.autonomy)
+                }
                 rule
                 HStack {
                     Label("Time left", systemImage: "timer")
@@ -129,12 +166,22 @@ struct HandoffView: View {
             Trail(owner: owner)
             Tray("Find My Agent · T-17") {
                 Text(docs ? "\(agentName) is checking line 3" : "\(agentName) is testing the fix").font(.title3.bold())
-                Text("Vercel Sandbox · sbx-17 · Simulation").font(.subheadline).foregroundStyle(Palette.soft)
+                Text(session.agent.environment.map { "Factory Environment · \($0.name) · fresh instance · Simulation" } ?? "Vercel Sandbox · sbx-17 · Simulation")
+                    .font(.subheadline).foregroundStyle(Palette.soft)
                 rule
                 detail("checkmark.circle", "\(owner) accepted", "Access on", color: Palette.green)
                 detail("lock", "Production access", "Off")
             }
-            activity
+            boardPlan(done: 0)
+            HStack(spacing: 18) {
+                if session.agent.environment != nil {
+                    Button { showingEnvironment = true } label: {
+                        Label("Environment", systemImage: "square.stack.3d.up")
+                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44).foregroundStyle(Palette.blue)
+                    }
+                }
+                activity
+            }
         case .call:
             Crown(agentName, "Incoming call · \(session.device)", diameter: hero)
             InfoCard("FaceTime for agents", "One quick decision", "Where should people see the team limit?", centered: true)
@@ -163,6 +210,7 @@ struct HandoffView: View {
                     detail("text.bubble", "Message", session.banner ? "Banner" : "Below roster")
                 }
             }
+            boardPlan(done: 2)
             caption("The preview is ready for Harsh.")
         case .preview:
             if docs {
@@ -377,6 +425,21 @@ struct HandoffView: View {
     }
 
     private var rule: some View { Divider().overlay(Palette.rule) }
+
+    /// The handoff's plan on Vercel Board: one task per step, each claimed by its own worker profile.
+    /// `done` is how many steps have completed; the next one is claimed, or held for the owner at approval.
+    private func boardPlan(done: Int) -> some View {
+        Tray("Vercel Board · #\(session.task.channel) · \(session.task.id)") {
+            ForEach(Array(session.task.plan.enumerated()), id: \.offset) { i, step in
+                if i > 0 { rule }
+                let state = i < done ? "Completed"
+                    : i == done ? (step.key == "approve" ? "Blocked · awaiting Harsh" : "Claimed by \(step.profile)")
+                    : "Waiting on \(session.task.plan[i - 1].key)"
+                detail(i < done ? "checkmark.circle.fill" : i == done ? "circle.dotted.circle" : "circle",
+                       step.summary, state, color: i < done ? Palette.green : i == done ? Palette.blue : Palette.soft)
+            }
+        }
+    }
     private func detail(_ symbol: String, _ label: String, _ value: String, color: Color = Palette.soft) -> some View {
         HStack(spacing: 9) {
             Image(systemName: symbol).foregroundStyle(Palette.soft).frame(width: 18)

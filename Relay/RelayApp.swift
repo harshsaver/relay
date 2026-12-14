@@ -16,6 +16,7 @@ private struct RelayRoot: View {
     @State private var transitioning = false
     @State private var handoffDocs = false
     @AppStorage("relay.owner") private var owner = "Harsh"
+    @AppStorage("relay.stage") private var stage = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -77,7 +78,9 @@ private struct RelayRoot: View {
         }
         .animation(.smooth(duration: 0.25), value: tap.event)
         .animation(.smooth(duration: 0.3), value: tap.peerName)
-        .onAppear { tap.owner = owner; tap.start(); syncTap() }
+        .onAppear { tap.owner = owner; tap.stage = stage; tap.start(); syncTap() }
+        .onChange(of: stage) { _, value in tap.stage = value }
+        .onChange(of: bannerVisible, initial: true) { _, value in tap.armed = value }
         .onChange(of: owner) { _, value in tap.owner = value }
         .onChange(of: session.page) { _, page in
             syncTap()
@@ -111,7 +114,7 @@ private struct RelayRoot: View {
         .sheet(isPresented: $session.menu, onDismiss: {
             if showDocsAfterMenu { showDocsAfterMenu = false; session.document = .example }
         }) {
-            ScenePicker(session: session, appearance: $appearance, owner: $owner) {
+            ScenePicker(session: session, appearance: $appearance, owner: $owner, stage: $stage) {
                 showDocsAfterMenu = true
                 session.menu = false
             }
@@ -233,6 +236,7 @@ private struct ScenePicker: View {
     let session: RelaySession
     @Binding var appearance: ColorScheme?
     @Binding var owner: String
+    @Binding var stage: Bool
     let openDocs: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -283,6 +287,15 @@ private struct ScenePicker: View {
                         }
                         .pickerStyle(.segmented)
                     }
+                    Toggle(isOn: $stage) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Stage mode").font(.body.weight(.semibold))
+                            Text("Always show the other phone as nearby. A bump or long-press on the banner hands off, even without a connection.")
+                                .font(.footnote).foregroundStyle(Palette.soft)
+                        }
+                    }
+                    .padding(14)
+                    .background(Palette.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 9) {
                         ForEach(Array(RelayPage.allCases.enumerated()), id: \.offset) { index, page in
                             Button { session.jump(page) } label: {
