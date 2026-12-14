@@ -9,12 +9,17 @@ struct DocsView: View {
     let reset: () -> Void
     let close: () -> Void
     var approve: () -> Void = {}
+    /// In live mode: the revision the server returned and its reviewer's verdict.
+    var live: HandoffSnapshot.Result? = nil
 
     @State private var phase: Phase = .idle
     @State private var runTask: Task<Void, Never>?
     @State private var didHandOff = false
 
-    private var field: String { fixed ? Check.required : Check.authored }
+    private var field: String {
+        if let live { return live.field ?? "?" }
+        return fixed ? Check.required : Check.authored
+    }
 
     var body: some View {
         ZStack {
@@ -107,7 +112,7 @@ struct DocsView: View {
                     .frame(width: 22, height: 22)
                     .background(Color(hex: 0x3178C6), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 Text("send.ts").font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                if fixed { Pill("Fix preview", tint: Palette.green) }
+                if fixed { Pill(live == nil ? "Fix preview" : "Reviewed revision", tint: Palette.green) }
                 Spacer(minLength: 6)
                 runButton
             }
@@ -120,7 +125,12 @@ struct DocsView: View {
                 CodeLine(n: 1) { Text("\(kw("const")) client = \(kw("new")) \(fn("Messenger"))()") }
                 CodeLine(n: 2) { Text(" ") }
                 CodeLine(n: 3, mark: lineMark) {
-                    Text("\(kw("await")) client.\(fn("send"))({ \(Text(field).foregroundStyle(fieldColor).fontWeight(.semibold)): \(str("\"Hello\"")) })")
+                    if let live, live.returnedLine != Check.template(field) {
+                        // The returned line isn't the usual shape: show it as the server sent it.
+                        Text(live.returnedLine).foregroundStyle(fieldColor)
+                    } else {
+                        Text("\(kw("await")) client.\(fn("send"))({ \(Text(field).foregroundStyle(fieldColor).fontWeight(.semibold)): \(str("\"Hello\"")) })")
+                    }
                 }
             }
             .padding(.vertical, 10)
@@ -159,8 +169,15 @@ struct DocsView: View {
                 Text("send.ts · Line 3").font(.caption).foregroundStyle(Palette.soft)
             }
             VStack(alignment: .leading, spacing: 0) {
-                DiffRow(sign: "−", tint: Palette.red, text: "client.send({ \(Check.authored): \"Hello\" })", word: Check.authored)
-                DiffRow(sign: "+", tint: Palette.green, text: "client.send({ \(Check.required): \"Hello\" })", word: Check.required)
+                if let live {
+                    ForEach(Array(live.diffRows.enumerated()), id: \.offset) { _, row in
+                        DiffRow(sign: row.added ? "+" : "−", tint: row.added ? Palette.green : Palette.red, text: row.text,
+                                word: HandoffSnapshot.Result.field(in: row.text) ?? row.text)
+                    }
+                } else {
+                    DiffRow(sign: "−", tint: Palette.red, text: "client.send({ \(Check.authored): \"Hello\" })", word: Check.authored)
+                    DiffRow(sign: "+", tint: Palette.green, text: "client.send({ \(Check.required): \"Hello\" })", word: Check.required)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             HStack(spacing: 6) {
@@ -219,8 +236,8 @@ struct DocsView: View {
                     }
                     .buttonStyle(PressStyle())
                     HStack(spacing: 8) {
-                        Image(systemName: "timer")
-                        Text("Only the maintainer can publish this change.")
+                        Image(systemName: live == nil ? "timer" : "checkmark.shield")
+                        Text(live == nil ? "Only the maintainer can publish this change." : "You approve this exact revision. Nothing is deployed.")
                     }
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Palette.soft)
@@ -273,7 +290,7 @@ struct DocsView: View {
             try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled else { return }
             withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
-                phase = .done(Check.run(field: checked))
+                phase = .done(live.map { Check.run(field: checked, reviewed: $0) } ?? Check.run(field: checked))
             }
         }
     }
@@ -319,6 +336,20 @@ extension DocsView {
             }
             return Outcome(passed: false, detail: "Unknown field “\(field)”. SDK v2.4.0 requires “\(required)”.")
         }
+
+        /// Live: the returned revision must pass here too, and the independent review must have passed it.
+        /// A local check alone never counts as the review.
+        static func run(field: String, reviewed result: HandoffSnapshot.Result) -> Outcome {
+            let local = run(field: field)
+            guard local.passed else { return local }
+            guard result.reviewerPassed else {
+                return Outcome(passed: false, detail: result.reason ?? "The independent review hasn’t passed this revision.")
+            }
+            let digest = result.reviewedDigest?.replacingOccurrences(of: "sha256:", with: "").prefix(12) ?? ""
+            return Outcome(passed: true, detail: "Reviewer passed \(result.checks.review?.count ?? 0) protected checks · \(digest)")
+        }
+
+        static func template(_ field: String) -> String { "await client.send({ \(field): \"Hello\" })" }
     }
 }
 

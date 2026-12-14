@@ -27,9 +27,19 @@ extension HandoffView {
         case .receive:
             pair("Decline", "Accept & run", { go(.declined) }, { go(.track) }, danger: .left)
         case .track:
-            pair("Revoke", session.working ? "Running checks…" : session.docs ? "View result" : "Take a call",
-                 { go(.revoke) }, { if session.docs { session.runChecks() } else { go(.call) } }, danger: .left)
-                .disabled(session.working)
+            if session.isLive {
+                let state = session.liveSnapshot?.state
+                if state == "rejected" || state == "failed" {
+                    pair("Activity", "Send again", { go(.audit) }, { go(.drop) })
+                } else {
+                    pair("Revoke", session.liveSnapshot?.reviewed == true ? "View result" : "Waiting…",
+                         { go(.revoke) }, { go(.results) }, danger: .left)
+                }
+            } else {
+                pair("Revoke", session.working ? "Running checks…" : session.docs ? "View result" : "Take a call",
+                     { go(.revoke) }, { if session.docs { session.runChecks() } else { go(.call) } }, danger: .left)
+                    .disabled(session.working)
+            }
         case .call:
             HStack {
                 Spacer()

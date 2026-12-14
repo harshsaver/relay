@@ -103,7 +103,8 @@ struct HandoffView: View {
                 }
             }
             VStack(spacing: 10) {
-                caption("One sandbox · 10 minutes · No secrets")
+                caption(session.isLive ? "Relay API · Vercel Board · \(session.liveSettings.recipient) accepts from their own session" : "One sandbox · 10 minutes · No secrets")
+                if session.isLive, let message = session.liveMessage { caption(message) }
                 Label("Signed with " + (session.run?.algorithm ?? "demo key"), systemImage: "checkmark.shield")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Palette.green)
             }
@@ -122,6 +123,8 @@ struct HandoffView: View {
             }
             Label(TaskEnvelope.postQuantum ? "Post-quantum encrypted" : "Encrypted on this device", systemImage: "lock.fill")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.green)
+        case .track where session.isLive:
+            liveTrack
         case .track:
             Trail(owner: owner)
             Tray("Find My Agent · T-17") {
@@ -144,6 +147,8 @@ struct HandoffView: View {
                 placement(false, "Below the roster", "person.2")
                 placement(true, "In a banner", "text.bubble")
             }
+        case .results where session.isLive:
+            liveResults(hero)
         case .results:
             Crown(docs ? "Fix ready" : "Checks passed", docs ? "Docs That Run · T-17" : "\(agentName) · Access ended", diameter: hero * 0.82)
             Tray(docs ? "send.ts · Line 3" : "Preview ready · T-17") {
@@ -167,6 +172,9 @@ struct HandoffView: View {
                 teamPreview
                 caption("Try adding a fifth person. Only the owner can approve the preview.")
             }
+        case .approved where session.isLive:
+            Crown("Approved", "By Harsh · T-17", diameter: hero)
+            InfoCard("T-17 · Relay API", "Reviewed revision approved", liveApproval, centered: true)
         case .approved:
             Crown("Approved", "By Harsh · T-17", diameter: hero)
             InfoCard("T-17 · Local demo", "Preview approved", docs ? "You approved the example. Nothing was published." : "The checks and approval are recorded. Production is unchanged.", centered: true)
@@ -178,6 +186,9 @@ struct HandoffView: View {
         case .offline:
             Crown("Signal lost", "Last seen in Vercel Sandbox", diameter: hero, muted: true)
             InfoCard("Find My Agent", "Status unknown", "Reconnect to confirm the state of this run before issuing another grant.")
+        case .stopped where session.isLive && session.liveSnapshot?.state == "stopping":
+            Crown("Stopping \(session.agent.name)", "T-17 · Waiting for the server to confirm", diameter: hero, muted: true)
+            InfoCard("Revoke access", "Stopping", "Relay is canceling the Board tasks and stopping the sandbox. Results that arrive now are discarded.")
         case .stopped, .declined:
             Crown(page == .declined ? "Task declined" : session.expired ? "Access expired" : "Access revoked",
                   "T-17 · No active grant", diameter: hero, muted: true)
@@ -299,6 +310,70 @@ struct HandoffView: View {
             .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 12)
             .background(banner == session.banner ? Palette.bell.opacity(0.12) : Palette.faint, in: RoundedRectangle(cornerRadius: 14))
         }.accessibilityAddTraits(banner == session.banner ? .isSelected : [])
+    }
+
+    // MARK: Live mode
+
+    private func short(_ digest: String?) -> String {
+        guard let digest else { return "this revision" }
+        return String(digest.replacingOccurrences(of: "sha256:", with: "").prefix(12))
+    }
+
+    private var liveHeadline: String {
+        guard let snapshot = session.liveSnapshot else { return session.liveBusy ? "Sending to Relay…" : "Not sent yet" }
+        switch snapshot.state {
+        case "offered": return "Waiting for \(snapshot.recipient) to accept"
+        case "accepted", "fixing": return "\(session.agent.name) is fixing line 3"
+        case "reviewing": return "A second agent is checking the fix"
+        case "awaiting_approval": return "Reviewed · ready for you"
+        case "approving", "approved": return "Approved"
+        case "rejected": return "The review rejected the fix"
+        case "failed": return "The fix step failed"
+        default: return snapshot.state.capitalized
+        }
+    }
+
+    private var liveApproval: String {
+        let task = session.liveSnapshot?.board.tasks?["approve"] ?? "?"
+        return "Board task #\(task) records your decision for \(short(session.liveSnapshot?.approval?.digest)). Nothing was pushed, merged or deployed."
+    }
+
+    @ViewBuilder private var liveTrack: some View {
+        let snapshot = session.liveSnapshot
+        Trail()
+        Tray("Relay API · T-17") {
+            Text(liveHeadline).font(.title3.bold())
+            Text(snapshot.map { "Board " + $0.taskIDs } ?? "Board · no tasks yet").font(.subheadline.monospaced()).foregroundStyle(Palette.soft)
+            rule
+            detail("person.crop.circle.badge.checkmark", "Recipient", snapshot.map { "\($0.agent) · \($0.recipient)" } ?? "—")
+            detail("arrow.triangle.branch", "Step", snapshot?.step.capitalized ?? "Offer")
+            if let reason = snapshot?.result?.reason ?? snapshot?.failure {
+                detail("xmark.octagon", "Why", reason, color: Palette.red)
+            }
+            if let deadline = snapshot?.deadline, deadline > Date() {
+                HStack {
+                    Label("Time left", systemImage: "timer")
+                    Spacer()
+                    Text(deadline, style: .timer).monospacedDigit().multilineTextAlignment(.trailing)
+                }.font(.subheadline.weight(.medium))
+            }
+        }
+        if let message = session.liveMessage { caption(message) }
+        if let transport = snapshot?.transport { Text(transport).font(.caption).foregroundStyle(Palette.soft).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+        activity
+    }
+
+    @ViewBuilder private func liveResults(_ hero: CGFloat) -> some View {
+        let result = session.liveSnapshot?.result
+        Crown("Fix reviewed", "Independent review · \(short(result?.reviewedDigest))", diameter: hero * 0.82)
+        Tray("\(result?.path ?? "send.ts") · Line \(result?.line ?? 3)") {
+            ForEach(Array((result?.checks.review ?? []).enumerated()), id: \.offset) { index, check in
+                if index > 0 { rule }
+                detail(check.ok ? "checkmark" : "xmark", check.name.replacingOccurrences(of: "_", with: " "), check.ok ? "Passed" : "Failed",
+                       color: check.ok ? Palette.green : Palette.red)
+            }
+        }
+        caption("Run the reviewed revision in Docs, then approve it. Approval doesn’t publish anything.")
     }
 
     private var rule: some View { Divider().overlay(Palette.rule) }

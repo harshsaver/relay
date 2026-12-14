@@ -52,6 +52,24 @@ final class RelaySession {
     private(set) var members = 4
     private(set) var blocked = false
     var banner = false
+
+    // Live mode: the Docs example goes to the Relay API and the server decides each step.
+    private(set) var liveSettings: LiveSettings
+    private(set) var liveSnapshot: HandoffSnapshot?
+    private(set) var liveHandoffID: String?
+    private(set) var liveBusy = false
+    /// True while this run shows a live handoff: set by Send and Resume, cleared by Restart and
+    /// the scene picker. Nothing polls, refreshes or revokes a handoff this run doesn't follow.
+    private(set) var following = false
+    var liveMessage: String?
+    private static let handoffKey = "relay.live.handoff"
+    var isLive: Bool { liveSettings.enabled && docs }
+    /// Changes while a live handoff can still move, so the app polls it.
+    var livePollKey: String? {
+        guard liveSettings.enabled, following, let id = liveHandoffID, liveSnapshot?.finished != true else { return nil }
+        return id
+    }
+
     var task: RelayTask { backend.currentTask(docs: docs) }
     var name: String { task.title }
     var items: [(String, String)] { task.files.map { ($0.name, $0.role) } }
@@ -60,8 +78,10 @@ final class RelaySession {
         try SignedRun.encode(Dictionary(uniqueKeysWithValues: task.files.map { ($0.name, $0.contents) }))
     }
 
-    init(backend: any RelayBackend = DemoBackend()) {
+    init(backend: any RelayBackend = DemoBackend(), live: LiveSettings = .load()) {
         self.backend = backend
+        liveSettings = live
+        liveHandoffID = UserDefaults.standard.string(forKey: Self.handoffKey)
         restart()
     }
 
@@ -90,6 +110,9 @@ final class RelaySession {
         members = 4
         blocked = false
         error = nil
+        following = false
+        liveSnapshot = nil
+        liveMessage = nil
         do {
             run = try SignedRun()
             try record("Opened Find My", "Relay", "Local demonstration")
@@ -188,6 +211,7 @@ final class RelaySession {
     }
 
     func go(_ next: RelayPage) {
+        if isLive, interceptLive(next) { return }
         if let deadline, deadline <= Date() { expireIfNeeded(); return }
         do {
             switch next {
@@ -260,7 +284,7 @@ final class RelaySession {
         } catch { failed() }
     }
 
-    /// The scene picker always creates a new, independent demo run.
+    /// The scene picker always creates a new, independent demo run, offline.
     func jump(_ destination: RelayPage) { Task { await jumpNow(destination) } }
 
     func jumpNow(_ destination: RelayPage, docs: Bool = false) async {
@@ -282,6 +306,155 @@ final class RelaySession {
                 go(destination)
                 return
             }
+        }
+    }
+
+    // MARK: Live mode
+
+    func saveLive(_ settings: LiveSettings) {
+        liveSettings = settings
+        settings.save()
+    }
+
+    private func remember(_ id: String?) {
+        liveHandoffID = id
+        if let id { UserDefaults.standard.set(id, forKey: Self.handoffKey) }
+        else { UserDefaults.standard.removeObject(forKey: Self.handoffKey) }
+    }
+
+    /// In live mode these steps ask the Relay API instead of changing local state.
+    /// Accepting happens on the recipient's own client, never on this phone.
+    private func interceptLive(_ next: RelayPage) -> Bool {
+        guard next == .receive || following else { return false }
+        switch next {
+        case .receive:
+            Task { @MainActor in await sendLive() }
+        case .stopped where page == .revoke:
+            Task { @MainActor in await revokeLive() }
+        case .approved:
+            Task { @MainActor in await approveLive() }
+        case .results:
+            guard liveSnapshot?.reviewed == true else {
+                liveMessage = "Waiting for the independent review."
+                return true
+            }
+            page = .results
+        case .preview:
+            guard liveSnapshot?.reviewed == true else { return true }
+            do { try record("Opened preview", "Harsh", liveSnapshot?.result?.reviewedDigest ?? "") } catch { failed() }
+            page = .preview
+            document = .fixed
+        case .track where page == .offline:
+            page = .track
+            Task { @MainActor in await refreshLive() }
+        default:
+            return false
+        }
+        return true
+    }
+
+    @MainActor func sendLive() async {
+        guard !liveBusy else { return }
+        liveBusy = true
+        liveMessage = "Sending T-17 to the Relay API…"
+        defer { liveBusy = false }
+        do {
+            let snapshot = try await LiveClient(settings: liveSettings).send(settings: liveSettings)
+            remember(snapshot.id)
+            following = true
+            liveSnapshot = nil
+            deadline = nil
+            liveMessage = nil
+            try record("Sent T-17", "Harsh", "Relay API · \(snapshot.id)")
+            apply(snapshot, route: true)
+        } catch {
+            liveMessage = error.localizedDescription
+        }
+    }
+
+    /// Reads the handoff again. A failed read says so without implying the work stopped.
+    @MainActor func refreshLive() async {
+        guard liveSettings.enabled, following, let id = liveHandoffID else { return }
+        do {
+            let snapshot = try await LiveClient(settings: liveSettings).handoff(id)
+            if liveMessage?.hasPrefix("Can’t reach Relay") == true { liveMessage = nil }
+            apply(snapshot)
+        } catch {
+            liveMessage = "Can’t reach Relay. \(agent.name) may still be working. " + error.localizedDescription
+        }
+    }
+
+    /// After a relaunch: the same handoff, by its ID, wherever it stands. At launch, only one
+    /// that can still move takes the screen; the Resume button opens a finished one too.
+    @MainActor func resumeLive(onlyUnfinished: Bool = false) async {
+        guard liveSettings.enabled, let id = liveHandoffID else { return }
+        do {
+            let snapshot = try await LiveClient(settings: liveSettings).handoff(id)
+            if onlyUnfinished && snapshot.finished { return }
+            restart(withDocs: true)
+            following = true
+            try? record("Resumed handoff", "Harsh", id)
+            apply(snapshot, route: true)
+        } catch {
+            liveMessage = "Couldn’t resume \(id). " + error.localizedDescription
+        }
+    }
+
+    @MainActor func revokeLive() async {
+        guard following, let id = liveHandoffID, !liveBusy else { return }
+        liveBusy = true
+        defer { liveBusy = false }
+        do {
+            let snapshot = try await LiveClient(settings: liveSettings).revoke(id)
+            try? record("Revoked access", "Harsh", id)
+            apply(snapshot, route: true)
+        } catch {
+            liveMessage = error.localizedDescription
+        }
+    }
+
+    /// Approves the exact revision the reviewer passed. The server refuses any other.
+    @MainActor func approveLive() async {
+        guard following, let id = liveHandoffID, let snapshot = liveSnapshot, snapshot.reviewed,
+              let digest = snapshot.result?.reviewedDigest else {
+            liveMessage = "There’s no reviewed revision to approve yet."
+            return
+        }
+        guard !liveBusy else { return }
+        liveBusy = true
+        defer { liveBusy = false }
+        do {
+            let approved = try await LiveClient(settings: liveSettings).approve(id, digest: digest)
+            try? record("Approved preview", "Harsh", digest + " · No deployment")
+            document = nil
+            apply(approved, route: true)
+        } catch let error as LiveError where error.code == "stale_approval" {
+            liveMessage = "The reviewed revision changed. Check it again before approving."
+            await refreshLive()
+        } catch {
+            liveMessage = error.localizedDescription
+        }
+    }
+
+    /// Shows a snapshot, unless it's older than the one on screen. Finished states move the
+    /// screen on their own; the rest only when `route` asks, after a send, resume or decision.
+    @MainActor private func apply(_ snapshot: HandoffSnapshot, route: Bool = false) {
+        if let current = liveSnapshot, current.id == snapshot.id, current.version > snapshot.version { return }
+        let before = liveSnapshot?.state
+        liveSnapshot = snapshot
+        docs = true
+        if before != snapshot.state { try? record("Relay · \(snapshot.state)", "Relay", snapshot.taskIDs) }
+        if snapshot.state == "expired" { expired = true }
+        let next: RelayPage? = switch snapshot.state {
+        case "declined": .declined
+        case "expired", "revoked", "stopping": .stopped
+        case "approved", "approving": route ? .approved : nil
+        case "awaiting_approval": route ? .results : nil
+        default: route ? .track : nil
+        }
+        if let next, next != page {
+            if next != .preview { document = nil }
+            page = next
         }
     }
 }

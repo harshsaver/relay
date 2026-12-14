@@ -1,0 +1,28 @@
+{
+  "name": "relay-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Relay API: a handoff from a failing docs example to a reviewed fix, coordinated on Vercel Board.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --no-warnings src/server.ts",
+    "worker": "node --no-warnings src/worker.ts",
+    "relay": "node --no-warnings src/cli.ts",
+    "test": "node --no-warnings --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@vercel/board": "^0.80.0",
+    "@vercel/sandbox": "^5.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
+  }
+}
