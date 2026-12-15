@@ -4,8 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs && node ios.mjs",
-    "test": "node verify.mjs",
+    "build": "node build.mjs && node ios.mjs && node charm/build.mjs",
+    "build:charm": "node charm/build.mjs",
+    "test": "node verify.mjs && node charm/verify.mjs",
+    "test:charm": "node charm/verify.mjs",
     "pdf": "node handoff.mjs"
   },
   "dependencies": {

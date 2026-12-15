@@ -3,6 +3,8 @@ dist/*
 !dist/Relay-Prototype.html
 !dist/Relay-ESP32.html
 !dist/RelayPhone.html
+!dist/Relay-MuseCharm.html
+!dist/Relay-MuseCharm-Screen.html
 film/
 *.f32
 *.webm
