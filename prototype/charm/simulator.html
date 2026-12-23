@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Relay · Muse Charm simulator</title>
+<style>
+/* Muse Charm simulator for Relay (issue #3). One self-contained file with no network requests:
+   the charm screen (Relay-MuseCharm-Screen.html) is embedded as the srcdoc of a 480 × 480 iframe,
+   and the device frame draws it at 240 × 240. Source file: charm/build.mjs writes dist/Relay-MuseCharm.html. */
+:root{--sans:-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;--k:.5;--s:calc(480px * var(--k))}
+html[data-theme="light"]{color-scheme:light;--bg:#f2f2f7;--card:#fff;--ink:#000;--soft:#6c6c70;--blue:#007aff;
+  --fill:rgba(118,118,128,.12);--sep:rgba(60,60,67,.16);
+  --body:linear-gradient(150deg,#fdfdff 0%,#dcdce1 38%,#bdbdc4 68%,#efeff3 100%);--edge:#a8a8b0;
+  --shadow:0 44px 80px -24px rgba(28,40,90,.38),0 14px 26px -10px rgba(28,40,90,.22)}
+html[data-theme="dark"]{color-scheme:dark;--bg:#000;--card:#1c1c1e;--ink:#fff;--soft:rgba(235,235,245,.62);--blue:#0a84ff;
+  --fill:rgba(118,118,128,.24);--sep:rgba(84,84,88,.55);
+  --body:linear-gradient(150deg,#5d5d65 0%,#2b2b30 38%,#18181b 68%,#3b3b42 100%);--edge:#4a4a52;
+  --shadow:0 44px 90px -24px rgba(10,132,255,.22),0 14px 30px -10px rgba(0,0,0,.9)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--sans);
+  display:flex;flex-direction:column;align-items:center;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer}
+button:disabled{cursor:default;opacity:.4}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+header{width:100%;max-width:1000px;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font:700 22px/1 var(--sans);letter-spacing:-.01em}
+.brand svg{width:26px;height:26px;color:var(--blue)}
+.brand small{font:500 15px/1 var(--sans);color:var(--soft);margin-left:4px;letter-spacing:0}
+.seg{display:inline-flex;background:var(--fill);border-radius:9px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--ink);font:500 13px/1 var(--sans);padding:7px 12px;border-radius:7px}
+.seg button[aria-pressed="true"]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+
+main{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;gap:26px;padding:8px 24px 36px}
+.stage{display:grid;place-items:center;padding:calc(var(--s) * .12) 0 0}
+
+/* A generic device frame: a 53.6 mm body around a 36 mm screen (1.49×), black glass, camera notch.
+   Not Meta’s industrial design: no logos, no plush. */
+.body{position:relative;width:calc(var(--s) * 1.49);height:calc(var(--s) * 1.49);border-radius:calc(var(--s) * .56);
+  background:var(--body);box-shadow:var(--shadow),inset 0 1.5px 1px rgba(255,255,255,.55),inset 0 -2px 4px rgba(0,0,0,.28);
+  display:grid;place-items:center}
+.glass{position:relative;width:calc(var(--s) * 1.4);height:calc(var(--s) * 1.4);border-radius:calc(var(--s) * .515);
+  background:#050507;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 0 0 1px rgba(0,0,0,.35);display:grid;place-items:center}
+.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.07) 0%,transparent 36%)}
+.screen{position:relative;width:var(--s);height:var(--s);border-radius:calc(var(--s) * .3);overflow:hidden;background:#000;
+  isolation:isolate;-webkit-mask-image:-webkit-radial-gradient(white,black)}
+.screen iframe{position:absolute;left:0;top:0;width:480px;height:480px;border:0;display:block;
+  transform:scale(var(--k));transform-origin:0 0}
+.camera{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.side{position:absolute;background:linear-gradient(90deg,var(--edge),rgba(255,255,255,.35),var(--edge));border-radius:4px}
+.side.touch-id{right:calc(var(--s) * -.016);top:40%;width:calc(var(--s) * .022);height:calc(var(--s) * .2)}
+.side.volume{left:calc(var(--s) * -.016);width:calc(var(--s) * .022);height:calc(var(--s) * .11)}
+.side.volume.up{top:31%}.side.volume.down{top:46%}
+
+.status{font:600 17px/1.3 var(--sans);text-align:center;min-height:22px}
+.status span{color:var(--soft);font-weight:400}
+
+.panel{width:100%;max-width:520px;display:flex;flex-direction:column;gap:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.primary{border:0;border-radius:14px;height:50px;padding:0 28px;background:var(--blue);color:#fff;font:600 17px/1 var(--sans);min-width:220px}
+.secondary{border:0;border-radius:12px;height:40px;padding:0 16px;background:var(--fill);color:var(--blue);font:600 15px/1 var(--sans)}
+.screens{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.screens button{border:1px solid var(--sep);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 13px;font:500 13px/1 var(--sans)}
+.screens button[aria-current="step"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.options{align-items:center;gap:18px}
+.switch{display:inline-flex;align-items:center;gap:8px;font:500 14px/1 var(--sans);cursor:pointer}
+.switch input{appearance:none;-webkit-appearance:none;width:42px;height:26px;border-radius:13px;background:var(--fill);position:relative;margin:0;cursor:pointer;transition:background .2s}
+.switch input::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:10px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.switch input:checked{background:#34c759}
+.switch input:checked::after{transform:translateX(16px)}
+.note{max-width:560px;margin:0;text-align:center;font:400 13px/1.5 var(--sans);color:var(--soft)}
+.note kbd{font:500 12px/1 ui-monospace,monospace;border:1px solid var(--sep);border-radius:5px;padding:1px 5px;background:var(--card);color:var(--ink)}
+body.bare header,body.bare .panel,body.bare .note,body.bare .status{display:none}
+body.bare main{justify-content:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4"/></svg>Relay<small>Muse Charm simulator</small></div>
+  <div class="seg" id="theme" role="group" aria-label="Appearance">
+    <button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button>
+  </div>
+</header>
+
+<main>
+  <div class="stage">
+    <div class="body">
+      <i class="side volume up"></i><i class="side volume down"></i><i class="side touch-id"></i>
+      <div class="glass">
+        <div class="screen">
+          <iframe id="charm" title="Rich’s Muse screen" width="480" height="480" srcdoc="{{space}}"></iframe>
+          <!-- Camera: the notch the Muse Charm community measured (x 165–315, down to y 58), lens top center. -->
+          <svg class="camera" viewBox="0 0 480 480" aria-hidden="true">
+            <path d="M165 0C198 0 194.7 58 240 58C285.3 58 282 0 315 0Z" fill="#000"/>
+            <circle cx="240" cy="25" r="12" fill="#0b0c11" stroke="#1d2131" stroke-width="2.5"/>
+            <circle cx="236" cy="21" r="3.2" fill="#3a4a72" opacity=".75"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="status" id="status" aria-live="polite">Rich’s Muse · <span>Ready</span></div>
+
+  <section class="panel" aria-label="Simulator controls">
+    <div class="row"><button class="primary" id="tap">Simulate tap</button></div>
+    <div class="row">
+      <button class="secondary" data-cmd="accept">Accept</button>
+      <button class="secondary" data-cmd="decline">Not now</button>
+      <button class="secondary" data-cmd="stop">Stop run</button>
+      <button class="secondary" data-cmd="reset">Reset</button>
+    </div>
+    <div class="screens" id="screens" aria-label="Screens">
+      <button data-show="idle">Idle</button><button data-show="incoming">Incoming</button><button data-show="working">Working</button>
+      <button data-show="done">Done</button><button data-show="off">Declined</button><button data-show="stopped">Stopped</button>
+    </div>
+    <div class="row options">
+      <label class="switch"><input type="checkbox" id="auto" checked>Auto-play</label>
+      <div class="seg" id="size" role="group" aria-label="Screen size">
+        <button data-v=".5">240 × 240</button><button data-v="1">480 × 480</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="note">Simulated device: no firmware, no network. Harsh’s tap is simulated. A real Muse Charm shows web pages at
+    480 × 480 CSS px (466 × 466 physical); this frame draws the same screen at 240 × 240.
+    Keys: <kbd>T</kbd> tap · <kbd>A</kbd> accept · <kbd>N</kbd> not now · <kbd>S</kbd> stop · <kbd>R</kbd> reset · <kbd>P</kbd> pause.</p>
+</main>
+
+<script>
+const charm = document.getElementById('charm');
+const q = new URLSearchParams(location.search);
+const send = (cmd, value) => { try { charm.contentWindow.postMessage({ relay: 'cmd', cmd, value }, '*'); } catch (e) {} };
+const load = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+// Appearance: System follows the OS; Light and Dark pin it. The charm screen gets it over postMessage.
+const prefersDark = matchMedia('(prefers-color-scheme: dark)');
+let pref = q.get('theme') || load('relay-sim-theme') || 'system';
+const resolved = () => pref === 'system' ? (prefersDark.matches ? 'dark' : 'light') : pref;
+function applyTheme(){
+  document.documentElement.dataset.theme = resolved();
+  document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === pref)));
+  send('theme', resolved());
+}
+document.getElementById('theme').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  pref = b.dataset.v; save('relay-sim-theme', pref); applyTheme();
+});
+prefersDark.addEventListener('change', () => { if (pref === 'system') applyTheme(); });
+
+// Screen size: 240 × 240 as the issue asks, or 480 × 480 (the real Charm’s page size).
+let k = q.get('size') === '480' ? '1' : q.get('size') === '240' ? '.5' : (load('relay-sim-size') || '.5');
+function applySize(){
+  document.documentElement.style.setProperty('--k', k);
+  document.querySelectorAll('#size button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === k)));
+}
+document.getElementById('size').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  k = b.dataset.v; save('relay-sim-size', k); applySize();
+});
+
+// Controls send actions to the charm screen; its state comes back over postMessage and enables what applies.
+const auto = document.getElementById('auto');
+if (q.get('auto') === '0') auto.checked = false;
+auto.addEventListener('change', () => send('auto', auto.checked));
+document.getElementById('tap').addEventListener('click', () => send('tap'));
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () => send(b.dataset.cmd)));
+document.getElementById('screens').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send('show', b.dataset.show); });
+
+const STATUS = { idle: 'Ready', incoming: 'Harsh sent you a task', working: 'Rich’s agent is checking line 3',
+  done: 'Fix ready · the preview goes to Harsh', off: 'No access' };
+let scene = 'idle', variant = 'off';
+function paintControls(){
+  document.getElementById('tap').disabled = scene !== 'idle';
+  document.querySelector('[data-cmd="accept"]').disabled = scene !== 'incoming';
+  document.querySelector('[data-cmd="decline"]').disabled = scene !== 'incoming';
+  document.querySelector('[data-cmd="stop"]').disabled = scene !== 'working';
+  const now = scene === 'off' ? variant : scene;
+  document.querySelectorAll('#screens button').forEach(b => { if (b.dataset.show === now) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+  document.getElementById('status').innerHTML = `Rich’s Muse · <span>${STATUS[scene] || ''}</span>`;
+}
+addEventListener('message', e => {
+  if (e.source !== charm.contentWindow) return;
+  const d = e.data; if (d && d.relay === 'key') { shortcut(d.key); return; }
+  if (!d || d.relay !== 'state') return;
+  variant = d.variant === 'stopped' ? 'stopped' : 'off';
+  scene = d.scene; paintControls();
+});
+charm.addEventListener('load', () => { send('theme', resolved()); send('auto', auto.checked); });
+
+// Keys work from the page and, forwarded by the charm screen, after a click inside it.
+const KEYS = { t: 'tap', ' ': 'tap', a: 'accept', n: 'decline', s: 'stop', r: 'reset', p: 'pause' };
+function shortcut(key){ const cmd = KEYS[String(key).toLowerCase()]; if (cmd) send(cmd); return !!cmd; }
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || (e.key === ' ' && e.target.closest('button, input'))) return;
+  if (shortcut(e.key)) e.preventDefault();
+});
+
+if (q.get('bare') === '1') document.body.classList.add('bare');
+applyTheme(); applySize(); paintControls();
+</script>
+</body>
+</html>
